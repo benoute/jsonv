@@ -4,8 +4,9 @@ import "strings"
 
 // --- Detection ---
 
-// IsJSONContentType reports whether contentType is a JSON media type
-// ("application/json" or "application/<subtype>+json", with optional parameters).
+// IsJSONContentType reports whether contentType is a JSON or NDJSON media type
+// ("application/json", "application/<subtype>+json", or NDJSON/JSON Lines, with
+// optional parameters).
 func IsJSONContentType(contentType string) bool {
 	mediaType, _, _ := strings.Cut(contentType, ";")
 	mediaType = strings.Trim(mediaType, " \t")
@@ -17,7 +18,12 @@ func IsJSONContentType(contentType string) bool {
 	}
 
 	subtype := mediaType[len(prefix):]
-	if strings.EqualFold(subtype, "json") {
+	if strings.EqualFold(subtype, "json") ||
+		strings.EqualFold(subtype, "x-ndjson") ||
+		strings.EqualFold(subtype, "ndjson") ||
+		strings.EqualFold(subtype, "jsonl") ||
+		strings.EqualFold(subtype, "jsonlines") ||
+		strings.EqualFold(subtype, "json-seq") {
 		return true
 	}
 

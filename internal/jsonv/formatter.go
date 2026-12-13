@@ -54,7 +54,8 @@ type parser struct {
 
 // --- Exports ---
 
-// FormatBody parses JSON input and returns an HTML fragment (<div id="json">...</div>).
+// FormatBody parses JSON (or NDJSON / JSON Lines, with optional UTF-8 BOM or
+// XSSI prefix) and returns an HTML fragment (<div id="json">...</div>).
 // On syntax errors it returns an error banner with the raw text and highlighted line/column.
 func FormatBody(input string) Result {
 	p := parser{
@@ -62,28 +63,134 @@ func FormatBody(input string) Result {
 		line: 1,
 		col:  1,
 	}
-	// Pre-size output buffer to reduce reallocations on large payloads.
-	p.out.Grow(len(input)*2 + 64)
-	p.out.WriteString(`<div id="json">`)
+
+	// Strip optional leading UTF-8 BOM.
+	if strings.HasPrefix(p.src, "\xEF\xBB\xBF") {
+		p.pos = 3
+	}
 
 	p.skipWS()
+	xssiPrefix := p.consumeXSSIPrefix()
+	p.skipWS()
+
+	startPos, startLine, startCol := p.pos, p.line, p.col
+	hasRecordSep := p.pos < len(p.src) && p.src[p.pos] == 0x1e
+	if hasRecordSep {
+		return formatNDJSON(input, startPos, startLine, startCol, xssiPrefix)
+	}
+
 	if p.pos >= len(p.src) {
 		err := &ParseError{Message: "unexpected end of JSON input", Line: p.line, Column: p.col}
 		return Result{HTML: formatErrorBody(input, err), OK: false}
 	}
 
-	if err := p.parseRoot(); err != nil {
+	// Pre-size output buffer to reduce reallocations on large payloads.
+	p.out.Grow(len(input)*2 + 128)
+	if xssiPrefix != "" {
+		writeNoticeBanner(&p.out, xssiPrefix, 0)
+	}
+	p.out.WriteString(`<div id="json">`)
+
+	if err := p.parseValue("$", 0); err != nil {
 		return Result{HTML: formatErrorBody(input, err), OK: false}
 	}
 
-	p.skipWS()
+	newlineSeen := p.skipWSDetectNewline()
 	if p.pos < len(p.src) {
+		if newlineSeen {
+			return formatNDJSON(input, startPos, startLine, startCol, xssiPrefix)
+		}
 		err := &ParseError{Message: "unexpected trailing character", Line: p.line, Column: p.col}
 		return Result{HTML: formatErrorBody(input, err), OK: false}
 	}
 
 	p.out.WriteString(`</div>`)
 	return Result{HTML: p.out.String(), OK: true}
+}
+
+func formatNDJSON(input string, startPos, startLine, startCol int, xssiPrefix string) Result {
+	p := parser{
+		src:  input,
+		pos:  startPos,
+		line: startLine,
+		col:  startCol,
+	}
+
+	var body strings.Builder
+	body.Grow(len(input)*2 + 128)
+	body.WriteString(`<div id="json"><span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>[<ul class="array collapsible" data-ndjson="true">`)
+
+	count := 0
+	for p.pos < len(p.src) {
+		if p.src[p.pos] == 0x1e {
+			p.pos++
+			p.col++
+			p.skipWS()
+			if p.pos >= len(p.src) {
+				break
+			}
+		}
+
+		if count > 0 {
+			body.WriteString(`,</li>`)
+		}
+		path := "$[" + strconv.Itoa(count) + "]"
+		body.WriteString(`<li data-path="`)
+		writeHTMLEscaped(&body, path)
+		body.WriteString(`">`)
+		writeIndent(&body, 1)
+
+		p.out.Reset()
+		if err := p.parseValue(path, 1); err != nil {
+			return Result{HTML: formatErrorBody(input, err), OK: false}
+		}
+		body.WriteString(p.out.String())
+		count++
+
+		newlineSeen := p.skipWSDetectNewline()
+		if p.pos < len(p.src) && !newlineSeen && p.src[p.pos] != 0x1e {
+			err := &ParseError{Message: "unexpected trailing character", Line: p.line, Column: p.col}
+			return Result{HTML: formatErrorBody(input, err), OK: false}
+		}
+	}
+
+	if count == 0 {
+		err := &ParseError{Message: "unexpected end of JSON input", Line: p.line, Column: p.col}
+		return Result{HTML: formatErrorBody(input, err), OK: false}
+	}
+
+	body.WriteString(`</li></ul>]</div>`)
+
+	var out strings.Builder
+	out.Grow(body.Len() + 128)
+	writeNoticeBanner(&out, xssiPrefix, count)
+	out.WriteString(body.String())
+	return Result{HTML: out.String(), OK: true}
+}
+
+func writeNoticeBanner(b *strings.Builder, xssiPrefix string, ndjsonCount int) {
+	if xssiPrefix == "" && ndjsonCount == 0 {
+		return
+	}
+	b.WriteString(`<div class="jsonv-notice">`)
+	if ndjsonCount > 0 {
+		b.WriteString(`NDJSON · `)
+		b.WriteString(strconv.Itoa(ndjsonCount))
+		if ndjsonCount == 1 {
+			b.WriteString(` record`)
+		} else {
+			b.WriteString(` records`)
+		}
+	}
+	if xssiPrefix != "" {
+		if ndjsonCount > 0 {
+			b.WriteString(` · `)
+		}
+		b.WriteString(`Stripped XSSI prefix <code>`)
+		writeHTMLEscaped(b, xssiPrefix)
+		b.WriteString(`</code>`)
+	}
+	b.WriteString(`</div>`)
 }
 
 // FormatDocument wraps FormatBody in a full HTML5 document referencing cssURL.
@@ -113,6 +220,11 @@ func FormatDocument(input, title, cssURL string) Result {
 // --- Parser ---
 
 func (p *parser) skipWS() {
+	p.skipWSDetectNewline()
+}
+
+func (p *parser) skipWSDetectNewline() bool {
+	newline := false
 	for p.pos < len(p.src) {
 		switch p.src[p.pos] {
 		case ' ', '\t':
@@ -122,6 +234,7 @@ func (p *parser) skipWS() {
 			p.pos++
 			p.line++
 			p.col = 1
+			newline = true
 		case '\r':
 			p.pos++
 			if p.pos < len(p.src) && p.src[p.pos] == '\n' {
@@ -129,16 +242,40 @@ func (p *parser) skipWS() {
 			}
 			p.line++
 			p.col = 1
+			newline = true
 		default:
-			return
+			return newline
 		}
 	}
+	return newline
 }
 
-func (p *parser) parseRoot() *ParseError {
+// consumeXSSIPrefix strips common JSON hijacking prefixes (")]}'", "while(1);",
+// "for(;;);") when followed by more input, keeping line/column positions accurate.
+func (p *parser) consumeXSSIPrefix() string {
+	rest := p.src[p.pos:]
+	prefixes := [...]string{
+		")]}',",
+		")]}'",
+		"while(1);",
+		"while (1);",
+		"for(;;);",
+		"for (;;);",
+	}
+	for _, pref := range prefixes {
+		if strings.HasPrefix(rest, pref) && len(rest) > len(pref) {
+			p.pos += len(pref)
+			p.col += len(pref)
+			return pref
+		}
+	}
+	return ""
+}
+
+func (p *parser) parseValue(rootPath string, baseDepth int) *ParseError {
 	// Iterative container stack keeps WASM call stack usage O(1) even at deep nesting.
 	stack := make([]containerFrame, 0, 16)
-	curPath := "$"
+	curPath := rootPath
 
 	for {
 		if p.pos >= len(p.src) {
@@ -147,7 +284,7 @@ func (p *parser) parseRoot() *ParseError {
 
 		switch p.src[p.pos] {
 		case '{':
-			if len(stack) >= maxDepth {
+			if len(stack)+baseDepth >= maxDepth {
 				return &ParseError{Message: "maximum nesting depth exceeded", Line: p.line, Column: p.col}
 			}
 			p.pos++
@@ -161,7 +298,7 @@ func (p *parser) parseRoot() *ParseError {
 			} else {
 				p.out.WriteString(`<span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>{<ul class="obj collapsible">`)
 				stack = append(stack, containerFrame{kind: kindObject, path: curPath})
-				subPath, err := p.parseObjectEntry(curPath, len(stack))
+				subPath, err := p.parseObjectEntry(curPath, len(stack)+baseDepth)
 				if err != nil {
 					return err
 				}
@@ -170,7 +307,7 @@ func (p *parser) parseRoot() *ParseError {
 			}
 
 		case '[':
-			if len(stack) >= maxDepth {
+			if len(stack)+baseDepth >= maxDepth {
 				return &ParseError{Message: "maximum nesting depth exceeded", Line: p.line, Column: p.col}
 			}
 			p.pos++
@@ -188,7 +325,7 @@ func (p *parser) parseRoot() *ParseError {
 				p.out.WriteString(`<li data-path="`)
 				writeHTMLEscaped(&p.out, curPath)
 				p.out.WriteString(`">`)
-				writeIndent(&p.out, len(stack))
+				writeIndent(&p.out, len(stack)+baseDepth)
 				continue
 			}
 
@@ -225,10 +362,10 @@ func (p *parser) parseRoot() *ParseError {
 
 		// Close completed containers or advance to the next sibling entry.
 		for {
-			p.skipWS()
 			if len(stack) == 0 {
 				return nil
 			}
+			p.skipWS()
 
 			top := &stack[len(stack)-1]
 			if top.kind == kindObject {
@@ -241,7 +378,7 @@ func (p *parser) parseRoot() *ParseError {
 					p.col++
 					p.skipWS()
 					p.out.WriteString(`,</li>`)
-					subPath, err := p.parseObjectEntry(top.path, len(stack))
+					subPath, err := p.parseObjectEntry(top.path, len(stack)+baseDepth)
 					if err != nil {
 						return err
 					}
@@ -251,7 +388,7 @@ func (p *parser) parseRoot() *ParseError {
 					p.col++
 					stack = stack[:len(stack)-1]
 					p.out.WriteString(`</li></ul>`)
-					writeIndent(&p.out, len(stack))
+					writeIndent(&p.out, len(stack)+baseDepth)
 					p.out.WriteByte('}')
 					continue
 				default:
@@ -275,13 +412,13 @@ func (p *parser) parseRoot() *ParseError {
 				p.out.WriteString(`<li data-path="`)
 				writeHTMLEscaped(&p.out, curPath)
 				p.out.WriteString(`">`)
-				writeIndent(&p.out, len(stack))
+				writeIndent(&p.out, len(stack)+baseDepth)
 			case ']':
 				p.pos++
 				p.col++
 				stack = stack[:len(stack)-1]
 				p.out.WriteString(`</li></ul>`)
-				writeIndent(&p.out, len(stack))
+				writeIndent(&p.out, len(stack)+baseDepth)
 				p.out.WriteByte(']')
 				continue
 			default:

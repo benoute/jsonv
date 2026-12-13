@@ -203,6 +203,109 @@ func TestFormatBodyErrors(t *testing.T) {
 	}
 }
 
+func TestFormatBodyAPICompat(t *testing.T) {
+	tests := []struct {
+		name        string
+		input       string
+		wantOK      bool
+		wantContain []string
+		wantAbsent  []string
+	}{
+		{
+			name:        "utf-8 bom stripped silently",
+			input:       "\xEF\xBB\xBF{\"ok\":true}",
+			wantOK:      true,
+			wantContain: []string{`title="$.ok"`, `<span class="bool">true</span>`},
+			wantAbsent:  []string{`class="jsonv-notice"`},
+		},
+		{
+			name:        "google xssi prefix",
+			input:       ")]}'\n{\"items\":[1,2]}",
+			wantOK:      true,
+			wantContain: []string{`class="jsonv-notice"`, `Stripped XSSI prefix`, `)]}&apos;`, `title="$.items"`},
+		},
+		{
+			name:        "google xssi prefix with comma",
+			input:       ")]}',\n[1,2]",
+			wantOK:      true,
+			wantContain: []string{`class="jsonv-notice"`, `)]}&apos;,`, `data-path="$[0]"`},
+		},
+		{
+			name:        "while(1) xssi prefix",
+			input:       "while(1);{\"user\":\"alice\"}",
+			wantOK:      true,
+			wantContain: []string{`class="jsonv-notice"`, `while(1);`, `title="$.user"`},
+		},
+		{
+			name:        "for(;;) xssi prefix",
+			input:       "for (;;); [true, false]",
+			wantOK:      true,
+			wantContain: []string{`class="jsonv-notice"`, `for (;;);`, `<span class="bool">true</span>`},
+		},
+		{
+			name:        "ndjson multiple records",
+			input:       "{\"id\":1}\n{\"id\":2}\n{\"id\":3}\n",
+			wantOK:      true,
+			wantContain: []string{`class="jsonv-notice"`, `NDJSON · 3 records`, `data-ndjson="true"`, `data-path="$[0]"`, `title="$[2].id"`},
+		},
+		{
+			name:        "rfc 7464 json-seq record separators",
+			input:       "\x1e{\"a\":1}\n\x1e{\"b\":2}\n",
+			wantOK:      true,
+			wantContain: []string{`NDJSON · 2 records`, `title="$[0].a"`, `title="$[1].b"`},
+		},
+		{
+			name:        "xssi prefix with ndjson",
+			input:       ")]}'\n{\"a\":1}\n{\"b\":2}",
+			wantOK:      true,
+			wantContain: []string{`NDJSON · 2 records`, `Stripped XSSI prefix`},
+		},
+		{
+			name:        "same-line two objects still invalid",
+			input:       `{"a":1} {"b":2}`,
+			wantOK:      false,
+			wantContain: []string{`id="error"`, `unexpected trailing character`, `line 1, column 9`},
+		},
+		{
+			name:        "invalid second line in ndjson reports exact line",
+			input:       "{\"a\":1}\n{\"b\": }",
+			wantOK:      false,
+			wantContain: []string{`id="error"`, `line 2, column 7`},
+		},
+		{
+			name:        "invalid json after xssi reports exact line",
+			input:       ")]}'\n{\"bad\": 01}",
+			wantOK:      false,
+			wantContain: []string{`id="error"`, `line 2, column 10`},
+		},
+		{
+			name:        "bare xssi prefix without payload fails",
+			input:       ")]}'",
+			wantOK:      false,
+			wantContain: []string{`id="error"`},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := FormatBody(tt.input)
+			if got.OK != tt.wantOK {
+				t.Fatalf("FormatBody(%q) OK = %v, want %v\nhtml: %s", tt.input, got.OK, tt.wantOK, got.HTML)
+			}
+			for _, sub := range tt.wantContain {
+				if !strings.Contains(got.HTML, sub) {
+					t.Errorf("FormatBody(%q) HTML missing %q\ngot: %s", tt.input, sub, got.HTML)
+				}
+			}
+			for _, sub := range tt.wantAbsent {
+				if strings.Contains(got.HTML, sub) {
+					t.Errorf("FormatBody(%q) HTML unexpectedly contained %q\ngot: %s", tt.input, sub, got.HTML)
+				}
+			}
+		})
+	}
+}
+
 func TestFormatDocument(t *testing.T) {
 	okDoc := FormatDocument(`{"ok":true}`, "https://example.com/a.json", "chrome-extension://id/viewer.css")
 	if !okDoc.OK {
@@ -236,6 +339,10 @@ func FuzzFormatBody(f *testing.F) {
 		`9117199254740991`,
 		`""`,
 		``,
+		"\xEF\xBB\xBF{\"a\":1}",
+		")]}'\n{\"a\":1}",
+		"{\"a\":1}\n{\"b\":2}\n",
+		"\x1e{\"a\":1}\n\x1e{\"b\":2}\n",
 	}
 	for _, s := range seeds {
 		f.Add(s)
@@ -246,9 +353,12 @@ func FuzzFormatBody(f *testing.F) {
 		if res.HTML == "" {
 			t.Fatalf("FormatBody(%q) returned empty HTML", input)
 		}
-		// Any input accepted by FormatBody must also be valid RFC 8259 JSON according to encoding/json.
-		if res.OK && !json.Valid([]byte(input)) {
-			t.Errorf("FormatBody accepted invalid JSON: %q", input)
+		// Plain single-JSON inputs accepted by FormatBody must also satisfy encoding/json.Valid.
+		if res.OK && !strings.Contains(res.HTML, `class="jsonv-notice"`) {
+			clean := strings.TrimPrefix(input, "\xEF\xBB\xBF")
+			if !json.Valid([]byte(clean)) {
+				t.Errorf("FormatBody accepted invalid JSON: %q", input)
+			}
 		}
 	})
 }

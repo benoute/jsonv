@@ -19,6 +19,9 @@ describe("jsonv TinyGo WASM module", () => {
       "application/ld+json; charset=utf-8",
       "application/vnd.api+json",
       "application/problem+json",
+      "application/x-ndjson",
+      "application/jsonl; charset=utf-8",
+      "application/json-seq",
     ];
     const no = ["text/html", "text/json", "text/plain", "application/xml", "", "application/+json"];
 
@@ -41,6 +44,22 @@ describe("jsonv TinyGo WASM module", () => {
     assert.ok(res.html.includes(`&lt;script&gt;alert(1)&lt;/script&gt;`));
     assert.ok(!res.html.includes(`<script>`));
     assert.ok(res.html.includes(`😀`));
+  });
+
+  it("handles UTF-8 BOM, XSSI prefixes, and NDJSON", async () => {
+    const bom = await wasm.formatBody(`\uFEFF{"ok":true}`);
+    assert.equal(bom.ok, true);
+    assert.ok(!bom.html.includes(`class="jsonv-notice"`));
+
+    const xssi = await wasm.formatBody(`)]}'\n{"a":1}`);
+    assert.equal(xssi.ok, true);
+    assert.ok(xssi.html.includes(`Stripped XSSI prefix`));
+    assert.ok(xssi.html.includes(`data-path="$.a"`));
+
+    const ndjson = await wasm.formatBody(`{"id":1}\n{"id":2}\n`);
+    assert.equal(ndjson.ok, true);
+    assert.ok(ndjson.html.includes(`NDJSON · 2 records`));
+    assert.ok(ndjson.html.includes(`data-path="$[1].id"`));
   });
 
   it("returns highlighted error HTML for invalid JSON", async () => {
