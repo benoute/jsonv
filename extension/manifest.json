@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "jsonv",
+  "version": "1.0.0",
+  "description": "Fast JSON viewer powered by TinyGo WebAssembly.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_end"
+    }
+  ],
+  "permissions": ["webRequest", "storage", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "web_accessible_resources": [
+    {
+      "resources": ["viewer.css"],
+      "matches": ["<all_urls>"]
+    }
+  ]
+}
