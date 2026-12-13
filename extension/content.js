@@ -153,6 +153,7 @@
       `<button type="button" data-action="collapse-all" title="Collapse all (Left Arrow, or 1–5 for depth)">Collapse</button>` +
       `<button type="button" data-action="expand-all" title="Expand all (Right Arrow)">Expand</button>` +
       `</div>` +
+      `<button type="button" data-action="sort-keys" class="jsonv-standalone-btn" aria-pressed="false" title="Sort object keys alphabetically">A–Z</button>` +
       `<button type="button" data-action="copy-raw" class="jsonv-svg-btn" title="Copy entire raw JSON" aria-label="Copy entire raw JSON">` +
       `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
       `<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/>` +
@@ -622,6 +623,67 @@
     }
   }
 
+  // --- Key Sorting ---
+
+  function syncTrailingCommas(ul) {
+    const items = Array.from(ul.children).filter((el) => el.tagName === "LI");
+    const lastIdx = items.length - 1;
+    for (let i = 0; i < items.length; i++) {
+      const li = items[i];
+      const last = li.lastChild;
+      if (i === lastIdx) {
+        if (last?.nodeType === Node.TEXT_NODE && last.nodeValue?.endsWith(",")) {
+          const trimmed = last.nodeValue.slice(0, -1);
+          if (trimmed.length === 0) {
+            last.remove();
+          } else {
+            last.nodeValue = trimmed;
+          }
+        }
+      } else if (last?.nodeType === Node.TEXT_NODE) {
+        if (!last.nodeValue.endsWith(",")) {
+          last.nodeValue += ",";
+        }
+      } else {
+        li.appendChild(document.createTextNode(","));
+      }
+    }
+  }
+
+  function applySortKeys(jsonRoot, sorted, originalOrders) {
+    const objects = jsonRoot.querySelectorAll("ul.obj");
+    for (const ul of objects) {
+      let orig = originalOrders.get(ul);
+      if (!orig) {
+        orig = Array.from(ul.children).filter((el) => el.tagName === "LI");
+        originalOrders.set(ul, orig);
+      }
+      if (orig.length < 2) {
+        continue;
+      }
+
+      const ordered = sorted
+        ? orig
+            .map((li) => {
+              const prop = findDirectProp(li);
+              return { li, key: prop ? decodeJSONLiteral(prop.textContent ?? "") : "" };
+            })
+            .sort((a, b) => {
+              const cmp = a.key.localeCompare(b.key, undefined, { numeric: true, sensitivity: "base" });
+              return cmp !== 0 ? cmp : a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+            })
+            .map((entry) => entry.li)
+        : orig;
+
+      const frag = document.createDocumentFragment();
+      for (const li of ordered) {
+        frag.appendChild(li);
+      }
+      ul.appendChild(frag);
+      syncTrailingCommas(ul);
+    }
+  }
+
   // --- Interaction Handlers ---
 
   function installInteractionHandlers(toolbar, formattedContainer, inspector, raw, isValidJSON) {
@@ -630,6 +692,7 @@
     const clearSearchBtn = toolbar.querySelector('button[data-action="clear-search"]');
     const matchCountEl = toolbar.querySelector("#jsonv-match-count");
     const caseBtn = toolbar.querySelector('button[data-action="case"]');
+    const sortBtn = toolbar.querySelector('button[data-action="sort-keys"]');
     const prevBtn = toolbar.querySelector('button[data-action="prev-match"]');
     const nextBtn = toolbar.querySelector('button[data-action="next-match"]');
 
@@ -657,6 +720,10 @@
 
     let selectedLi = null;
 
+    // Sort state.
+    let keysSorted = false;
+    const originalKeyOrders = new WeakMap();
+
     // Search state.
     let searchIndex = null;
     let caseSensitive = false;
@@ -665,8 +732,9 @@
     let searchTimer = 0;
 
     if (!isValidJSON || !jsonRoot) {
-      // Disable search controls on syntax-error pages.
+      // Disable search and sort controls on syntax-error pages.
       toolbar.querySelector(".jsonv-search-bar")?.setAttribute("hidden", "");
+      sortBtn?.setAttribute("hidden", "");
     }
 
     // --- Inspector Selection ---
@@ -1064,6 +1132,18 @@
         collapseAll(formattedContainer);
       } else if (action === "expand-all") {
         expandAll(formattedContainer);
+      } else if (action === "sort-keys") {
+        if (!jsonRoot || !isValidJSON) {
+          return;
+        }
+        keysSorted = !keysSorted;
+        sortBtn.classList.toggle("active", keysSorted);
+        sortBtn.setAttribute("aria-pressed", keysSorted ? "true" : "false");
+        applySortKeys(jsonRoot, keysSorted, originalKeyOrders);
+        searchIndex = null;
+        if (searchInput.value.length > 0) {
+          runSearch(true);
+        }
       } else if (action === "copy-raw") {
         copyWithFeedback(btn, raw);
       } else if (action === "download") {
