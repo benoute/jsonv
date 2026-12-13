@@ -138,7 +138,7 @@ func (p *parser) skipWS() {
 func (p *parser) parseRoot() *ParseError {
 	// Iterative container stack keeps WASM call stack usage O(1) even at deep nesting.
 	stack := make([]containerFrame, 0, 16)
-	curPath := "<root>"
+	curPath := "$"
 
 	for {
 		if p.pos >= len(p.src) {
@@ -184,9 +184,11 @@ func (p *parser) parseRoot() *ParseError {
 			} else {
 				p.out.WriteString(`<span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>[<ul class="array collapsible">`)
 				stack = append(stack, containerFrame{kind: kindArray, path: curPath, index: 0})
-				p.out.WriteString(`<li>`)
-				writeIndent(&p.out, len(stack))
 				curPath = curPath + "[0]"
+				p.out.WriteString(`<li data-path="`)
+				writeHTMLEscaped(&p.out, curPath)
+				p.out.WriteString(`">`)
+				writeIndent(&p.out, len(stack))
 				continue
 			}
 
@@ -269,9 +271,11 @@ func (p *parser) parseRoot() *ParseError {
 				p.skipWS()
 				p.out.WriteString(`,</li>`)
 				top.index++
-				p.out.WriteString(`<li>`)
-				writeIndent(&p.out, len(stack))
 				curPath = top.path + "[" + strconv.Itoa(top.index) + "]"
+				p.out.WriteString(`<li data-path="`)
+				writeHTMLEscaped(&p.out, curPath)
+				p.out.WriteString(`">`)
+				writeIndent(&p.out, len(stack))
 			case ']':
 				p.pos++
 				p.col++
@@ -309,16 +313,18 @@ func (p *parser) parseObjectEntry(parentPath string, depth int) (string, *ParseE
 	p.col++
 	p.skipWS()
 
-	// Build property path tooltip and decide bare vs quoted styling.
+	// Build JSONPath tooltip/data-path and decide bare vs quoted styling.
 	bare := isBareProp(key)
 	var subPath string
-	if bare {
+	if isPathIdentifier(key) {
 		subPath = parentPath + "." + key
 	} else {
 		subPath = parentPath + "[" + jsonQuote(key) + "]"
 	}
 
-	p.out.WriteString(`<li>`)
+	p.out.WriteString(`<li data-path="`)
+	writeHTMLEscaped(&p.out, subPath)
+	p.out.WriteString(`">`)
 	writeIndent(&p.out, depth)
 	if bare {
 		p.out.WriteString(`<span class="prop" title="`)
@@ -629,6 +635,24 @@ func isBareProp(prop string) bool {
 	for i := 1; i < len(prop); i++ {
 		c := prop[i]
 		if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '$') {
+			return false
+		}
+	}
+	return true
+}
+
+// isPathIdentifier reports whether key is safe for dot notation in JSONPath, jq, and JS.
+func isPathIdentifier(key string) bool {
+	if len(key) == 0 {
+		return false
+	}
+	c0 := key[0]
+	if !((c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z') || c0 == '_') {
+		return false
+	}
+	for i := 1; i < len(key); i++ {
+		c := key[i]
+		if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') {
 			return false
 		}
 	}

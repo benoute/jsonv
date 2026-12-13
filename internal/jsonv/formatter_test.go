@@ -51,61 +51,62 @@ func TestFormatBodyValid(t *testing.T) {
 			name:  "preserves big integer exact precision",
 			input: `{"id": 9117199254740991, "huge": 9007199254740993123456789}`,
 			want: `<div id="json"><span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>{<ul class="obj collapsible">` +
-				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.id"><span class="q">&quot;</span>id<span class="q">&quot;</span></span>: <span class="num">9117199254740991</span>,</li>` +
-				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.huge"><span class="q">&quot;</span>huge<span class="q">&quot;</span></span>: <span class="num">9007199254740993123456789</span></li>` +
+				`<li data-path="$.id"><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="$.id"><span class="q">&quot;</span>id<span class="q">&quot;</span></span>: <span class="num">9117199254740991</span>,</li>` +
+				`<li data-path="$.huge"><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="$.huge"><span class="q">&quot;</span>huge<span class="q">&quot;</span></span>: <span class="num">9007199254740993123456789</span></li>` +
 				`</ul><span class="spacer"></span>}</div>`,
 		},
 		{
 			name:  "preserves key order",
 			input: `{"z": 1, "a": 2, "m": 3}`,
 			want: `<div id="json"><span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>{<ul class="obj collapsible">` +
-				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.z"><span class="q">&quot;</span>z<span class="q">&quot;</span></span>: <span class="num">1</span>,</li>` +
-				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.a"><span class="q">&quot;</span>a<span class="q">&quot;</span></span>: <span class="num">2</span>,</li>` +
-				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.m"><span class="q">&quot;</span>m<span class="q">&quot;</span></span>: <span class="num">3</span></li>` +
+				`<li data-path="$.z"><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="$.z"><span class="q">&quot;</span>z<span class="q">&quot;</span></span>: <span class="num">1</span>,</li>` +
+				`<li data-path="$.a"><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="$.a"><span class="q">&quot;</span>a<span class="q">&quot;</span></span>: <span class="num">2</span>,</li>` +
+				`<li data-path="$.m"><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="$.m"><span class="q">&quot;</span>m<span class="q">&quot;</span></span>: <span class="num">3</span></li>` +
 				`</ul><span class="spacer"></span>}</div>`,
 		},
 		{
-			name:  "quoted property name and html escaping",
-			input: `{"@some.text": "thr<h1>ee", "": "18"}`,
+			name:  "quoted property name numeric key and html escaping",
+			input: `{"@some.text": "thr<h1>ee", "": "18", "0": true}`,
 			want: `<div id="json"><span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>{<ul class="obj collapsible">` +
-				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop quoted" title="&lt;root&gt;[&quot;@some.text&quot;]"><span class="q">&quot;</span>@some.text<span class="q">&quot;</span></span>: <span class="string">&quot;thr&lt;h1&gt;ee&quot;</span>,</li>` +
-				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop quoted" title="&lt;root&gt;[&quot;&quot;]"><span class="q">&quot;</span><span class="q">&quot;</span></span>: <span class="string">&quot;18&quot;</span></li>` +
+				`<li data-path="$[&quot;@some.text&quot;]"><span class="spacer">&nbsp;&nbsp;</span><span class="prop quoted" title="$[&quot;@some.text&quot;]"><span class="q">&quot;</span>@some.text<span class="q">&quot;</span></span>: <span class="string">&quot;thr&lt;h1&gt;ee&quot;</span>,</li>` +
+				`<li data-path="$[&quot;&quot;]"><span class="spacer">&nbsp;&nbsp;</span><span class="prop quoted" title="$[&quot;&quot;]"><span class="q">&quot;</span><span class="q">&quot;</span></span>: <span class="string">&quot;18&quot;</span>,</li>` +
+				`<li data-path="$[&quot;0&quot;]"><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="$[&quot;0&quot;]"><span class="q">&quot;</span>0<span class="q">&quot;</span></span>: <span class="bool">true</span></li>` +
 				`</ul><span class="spacer"></span>}</div>`,
 		},
 		{
 			name:  "clickable URLs and non-URLs",
 			input: `{"link": "https://example.com/a?b=1&c=2", "notLink": "http://example.com is great", "xss": "javascript:alert(1)"}`,
 			want: `<div id="json"><span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>{<ul class="obj collapsible">` +
-				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.link"><span class="q">&quot;</span>link<span class="q">&quot;</span></span>: <a href="https://example.com/a?b=1&amp;c=2" rel="noopener noreferrer"><span class="q">&quot;</span>https://example.com/a?b=1&amp;c=2<span class="q">&quot;</span></a>,</li>` +
-				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.notLink"><span class="q">&quot;</span>notLink<span class="q">&quot;</span></span>: <span class="string">&quot;http://example.com is great&quot;</span>,</li>` +
-				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.xss"><span class="q">&quot;</span>xss<span class="q">&quot;</span></span>: <span class="string">&quot;javascript:alert(1)&quot;</span></li>` +
+				`<li data-path="$.link"><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="$.link"><span class="q">&quot;</span>link<span class="q">&quot;</span></span>: <a href="https://example.com/a?b=1&amp;c=2" rel="noopener noreferrer"><span class="q">&quot;</span>https://example.com/a?b=1&amp;c=2<span class="q">&quot;</span></a>,</li>` +
+				`<li data-path="$.notLink"><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="$.notLink"><span class="q">&quot;</span>notLink<span class="q">&quot;</span></span>: <span class="string">&quot;http://example.com is great&quot;</span>,</li>` +
+				`<li data-path="$.xss"><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="$.xss"><span class="q">&quot;</span>xss<span class="q">&quot;</span></span>: <span class="string">&quot;javascript:alert(1)&quot;</span></li>` +
 				`</ul><span class="spacer"></span>}</div>`,
 		},
 		{
 			name:  "unicode escapes surrogate pairs and nulls",
 			input: `{"jp": "明日がある。", "emoji": "\uD83D\uDE00", "nulls": "\u0000*\u0000", "quote": "\"value\u201d"}`,
 			want: `<div id="json"><span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>{<ul class="obj collapsible">` +
-				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.jp"><span class="q">&quot;</span>jp<span class="q">&quot;</span></span>: <span class="string">&quot;明日がある。&quot;</span>,</li>` +
-				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.emoji"><span class="q">&quot;</span>emoji<span class="q">&quot;</span></span>: <span class="string">&quot;😀&quot;</span>,</li>` +
-				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.nulls"><span class="q">&quot;</span>nulls<span class="q">&quot;</span></span>: <span class="string">&quot;\u0000*\u0000&quot;</span>,</li>` +
-				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.quote"><span class="q">&quot;</span>quote<span class="q">&quot;</span></span>: <span class="string">&quot;\&quot;value”&quot;</span></li>` +
+				`<li data-path="$.jp"><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="$.jp"><span class="q">&quot;</span>jp<span class="q">&quot;</span></span>: <span class="string">&quot;明日がある。&quot;</span>,</li>` +
+				`<li data-path="$.emoji"><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="$.emoji"><span class="q">&quot;</span>emoji<span class="q">&quot;</span></span>: <span class="string">&quot;😀&quot;</span>,</li>` +
+				`<li data-path="$.nulls"><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="$.nulls"><span class="q">&quot;</span>nulls<span class="q">&quot;</span></span>: <span class="string">&quot;\u0000*\u0000&quot;</span>,</li>` +
+				`<li data-path="$.quote"><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="$.quote"><span class="q">&quot;</span>quote<span class="q">&quot;</span></span>: <span class="string">&quot;\&quot;value”&quot;</span></li>` +
 				`</ul><span class="spacer"></span>}</div>`,
 		},
 		{
 			name:  "single quotes escaped",
 			input: `{"hey": "g'uy'"}`,
 			want: `<div id="json"><span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>{<ul class="obj collapsible">` +
-				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.hey"><span class="q">&quot;</span>hey<span class="q">&quot;</span></span>: <span class="string">&quot;g&apos;uy&apos;&quot;</span></li>` +
+				`<li data-path="$.hey"><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="$.hey"><span class="q">&quot;</span>hey<span class="q">&quot;</span></span>: <span class="string">&quot;g&apos;uy&apos;&quot;</span></li>` +
 				`</ul><span class="spacer"></span>}</div>`,
 		},
 		{
-			name:  "nested array inside object",
+			name:  "nested array inside object with array item paths",
 			input: `{"arr":[1,2,"a"]}`,
 			want: `<div id="json"><span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>{<ul class="obj collapsible">` +
-				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.arr"><span class="q">&quot;</span>arr<span class="q">&quot;</span></span>: <span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>[<ul class="array collapsible">` +
-				`<li><span class="spacer">&nbsp;&nbsp;&nbsp;&nbsp;</span><span class="num">1</span>,</li>` +
-				`<li><span class="spacer">&nbsp;&nbsp;&nbsp;&nbsp;</span><span class="num">2</span>,</li>` +
-				`<li><span class="spacer">&nbsp;&nbsp;&nbsp;&nbsp;</span><span class="string">&quot;a&quot;</span></li>` +
+				`<li data-path="$.arr"><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="$.arr"><span class="q">&quot;</span>arr<span class="q">&quot;</span></span>: <span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>[<ul class="array collapsible">` +
+				`<li data-path="$.arr[0]"><span class="spacer">&nbsp;&nbsp;&nbsp;&nbsp;</span><span class="num">1</span>,</li>` +
+				`<li data-path="$.arr[1]"><span class="spacer">&nbsp;&nbsp;&nbsp;&nbsp;</span><span class="num">2</span>,</li>` +
+				`<li data-path="$.arr[2]"><span class="spacer">&nbsp;&nbsp;&nbsp;&nbsp;</span><span class="string">&quot;a&quot;</span></li>` +
 				`</ul><span class="spacer">&nbsp;&nbsp;</span>]</li>` +
 				`</ul><span class="spacer"></span>}</div>`,
 		},

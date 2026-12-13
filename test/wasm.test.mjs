@@ -36,7 +36,7 @@ describe("jsonv TinyGo WASM module", () => {
 
     assert.equal(res.ok, true);
     assert.ok(res.html.includes(`<span class="num">9117199254740991</span>`));
-    assert.ok(res.html.indexOf(`&lt;root&gt;.z`) < res.html.indexOf(`&lt;root&gt;.a`));
+    assert.ok(res.html.indexOf(`data-path="$.z"`) < res.html.indexOf(`data-path="$.a"`));
     assert.ok(res.html.includes(`<a href="https://example.com/a?b=1&amp;c=2" rel="noopener noreferrer">`));
     assert.ok(res.html.includes(`&lt;script&gt;alert(1)&lt;/script&gt;`));
     assert.ok(!res.html.includes(`<script>`));
