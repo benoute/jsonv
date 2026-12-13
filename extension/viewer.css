@@ -357,7 +357,7 @@ mark.jsonv-hl.jsonv-match-active,
   box-shadow: 0 0 0 1px var(--match-active-bg);
 }
 
-#json.jsonv-filtering li:not(.jsonv-hit):not(.jsonv-ancestor) {
+#json.jsonv-filtering :where(li:not(.jsonv-hit):not(.jsonv-ancestor)) {
   display: none;
 }
 
@@ -365,7 +365,8 @@ mark.jsonv-hl.jsonv-match-active,
   display: list-item;
 }
 
-#json.jsonv-filtering .collapsible.collapsed > li {
+#json.jsonv-filtering .collapsible.collapsed > li,
+#json.jsonv-filtering li.jsonv-hit .collapsible.collapsed > li {
   display: none;
 }
 
