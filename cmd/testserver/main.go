@@ -31,7 +31,7 @@ func main() {
 				continue
 			}
 			name := e.Name()
-			fmt.Fprintf(w, "<li><a href=\"/json/%s\">%s</a> (application/json) | <a href=\"/strict/%s\">strict CSP</a> | <a href=\"/ld/%s\">application/ld+json</a></li>\n", name, name, name, name)
+			fmt.Fprintf(w, "<li><a href=\"/json/%s\">%s</a> (application/json) | <a href=\"/strict/%s\">strict CSP</a> | <a href=\"/ld/%s\">application/ld+json</a> | <a href=\"/ndjson/%s\">application/x-ndjson</a></li>\n", name, name, name, name, name)
 		}
 		fmt.Fprintln(w, "</ul></body></html>")
 	})
@@ -59,6 +59,7 @@ func main() {
 	mux.HandleFunc("GET /json/{file}", serveFixture("application/json; charset=utf-8", false))
 	mux.HandleFunc("GET /strict/{file}", serveFixture("application/json; charset=utf-8", true))
 	mux.HandleFunc("GET /ld/{file}", serveFixture("application/ld+json; charset=utf-8", false))
+	mux.HandleFunc("GET /ndjson/{file}", serveFixture("application/x-ndjson; charset=utf-8", false))
 
 	log.Printf("Serving jsonv fixtures at http://%s", *addr)
 	log.Fatal(http.ListenAndServe(*addr, mux))

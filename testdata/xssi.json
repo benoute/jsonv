@@ -1,0 +1,16 @@
+)]}'
+{
+  "service": "gerrit-style-api",
+  "createdAt": 1765577700,
+  "createdAtMs": 1765577700123,
+  "isoDate": "2026-12-12T22:15:00Z",
+  "accentColor": "#ff9f1c",
+  "badgeColor": "rgba(167, 196, 136, 0.85)",
+  "nested": {
+    "level2": {
+      "level3": {
+        "level4": "Press 1-5 to test depth collapse"
+      }
+    }
+  }
+}
