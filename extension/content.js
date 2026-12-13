@@ -73,10 +73,6 @@
       `</div>` +
       `</div>` +
       `<div class="jsonv-actions">` +
-      `<div class="jsonv-group" role="group" aria-label="View mode">` +
-      `<button type="button" data-action="formatted" class="active" aria-pressed="true">Formatted</button>` +
-      `<button type="button" data-action="raw" aria-pressed="false">Raw</button>` +
-      `</div>` +
       `<div class="jsonv-group" role="group" aria-label="Tree controls">` +
       `<button type="button" data-action="collapse-all" title="Collapse all (Left Arrow)">Collapse</button>` +
       `<button type="button" data-action="expand-all" title="Expand all (Right Arrow)">Expand</button>` +
@@ -87,10 +83,6 @@
     const formattedContainer = document.createElement("main");
     formattedContainer.id = "jsonv-formatted";
     formattedContainer.innerHTML = res.html;
-
-    const rawContainer = document.createElement("pre");
-    rawContainer.id = "jsonv-raw";
-    rawContainer.hidden = true;
 
     // Bottom node inspector bar for Copy Path / Copy jq / Copy JSON / Copy Value.
     const inspector = document.createElement("footer");
@@ -107,9 +99,9 @@
       `<button type="button" data-action="close-inspector" class="jsonv-icon-btn" title="Clear selection (Esc)" aria-label="Clear selection">×</button>` +
       `</div>`;
 
-    document.body.append(toolbar, formattedContainer, rawContainer, inspector);
+    document.body.append(toolbar, formattedContainer, inspector);
 
-    installInteractionHandlers(toolbar, formattedContainer, rawContainer, inspector, raw, res.ok);
+    installInteractionHandlers(toolbar, formattedContainer, inspector, raw, res.ok);
   }
 
   // --- Path & Subtree Serialization ---
@@ -377,7 +369,7 @@
 
   // --- Interaction Handlers ---
 
-  function installInteractionHandlers(toolbar, formattedContainer, rawContainer, inspector, raw, isValidJSON) {
+  function installInteractionHandlers(toolbar, formattedContainer, inspector, raw, isValidJSON) {
     const jsonRoot = formattedContainer.querySelector("#json");
     const searchInput = toolbar.querySelector("#jsonv-search");
     const clearSearchBtn = toolbar.querySelector('button[data-action="clear-search"]');
@@ -389,7 +381,6 @@
     const pathDisplay = inspector.querySelector("#jsonv-path-display");
     const copyValueBtn = inspector.querySelector('button[data-action="copy-value"]');
 
-    let rawPopulated = false;
     let selectedLi = null;
 
     // Search state.
@@ -402,14 +393,6 @@
     if (!isValidJSON || !jsonRoot) {
       // Disable search controls on syntax-error pages.
       toolbar.querySelector(".jsonv-search-bar")?.setAttribute("hidden", "");
-    }
-
-    function showFormattedView() {
-      if (formattedContainer.hidden) {
-        formattedContainer.hidden = false;
-        rawContainer.hidden = true;
-        updateViewButtons(toolbar, "formatted");
-      }
     }
 
     // --- Inspector Selection ---
@@ -576,8 +559,6 @@
         clearSearchHighlights();
         return;
       }
-
-      showFormattedView();
 
       if (!searchIndex) {
         searchIndex = buildSearchIndex(jsonRoot);
@@ -754,7 +735,6 @@
 
       if ((evt.metaKey || evt.ctrlKey) && evt.key.toLowerCase() === "k" && isValidJSON) {
         evt.preventDefault();
-        showFormattedView();
         searchInput.focus();
         searchInput.select();
         return;
@@ -762,7 +742,6 @@
 
       if (!inInput && !evt.ctrlKey && !evt.metaKey && !evt.altKey && evt.key === "/" && isValidJSON) {
         evt.preventDefault();
-        showFormattedView();
         searchInput.focus();
         searchInput.select();
         return;
@@ -779,7 +758,7 @@
       if (active instanceof HTMLInputElement || active instanceof HTMLSelectElement || active instanceof HTMLTextAreaElement) {
         return;
       }
-      if (evt.ctrlKey || evt.shiftKey || evt.altKey || evt.metaKey || formattedContainer.hidden) {
+      if (evt.ctrlKey || evt.shiftKey || evt.altKey || evt.metaKey) {
         return;
       }
       if (evt.key === "ArrowLeft") {
@@ -800,21 +779,9 @@
       }
 
       const action = btn.dataset.action;
-      if (action === "formatted") {
-        showFormattedView();
-      } else if (action === "raw") {
-        if (!rawPopulated) {
-          rawContainer.textContent = raw;
-          rawPopulated = true;
-        }
-        formattedContainer.hidden = true;
-        rawContainer.hidden = false;
-        updateViewButtons(toolbar, "raw");
-      } else if (action === "collapse-all") {
-        showFormattedView();
+      if (action === "collapse-all") {
         collapseAll(formattedContainer);
       } else if (action === "expand-all") {
-        showFormattedView();
         expandAll(formattedContainer);
       } else if (action === "copy-raw") {
         copyWithFeedback(btn, raw);
@@ -834,17 +801,5 @@
         setActiveMatch(activeMatchIdx + 1);
       }
     });
-  }
-
-  function updateViewButtons(toolbar, activeAction) {
-    for (const action of ["formatted", "raw"]) {
-      const btn = toolbar.querySelector(`button[data-action="${action}"]`);
-      if (!btn) {
-        continue;
-      }
-      const isActive = action === activeAction;
-      btn.classList.toggle("active", isActive);
-      btn.setAttribute("aria-pressed", isActive ? "true" : "false");
-    }
   }
 })();

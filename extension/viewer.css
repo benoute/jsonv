@@ -262,8 +262,7 @@ body.jsonv-page [hidden] {
 
 /* --- JSON Tree --- */
 
-#json,
-#jsonv-raw {
+#json {
   position: relative;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 13.5px;
@@ -271,18 +270,11 @@ body.jsonv-page [hidden] {
   white-space: pre-wrap;
   margin: 0;
   padding: 0.9rem 1.25rem 2rem 1.75rem;
-}
-
-#json {
   color: var(--punct);
 }
 
 #error + #json {
   color: var(--fg);
-}
-
-#jsonv-raw {
-  word-break: break-word;
 }
 
 #json a {
