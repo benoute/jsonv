@@ -1,0 +1,5 @@
+{
+  "valid": true,
+  "broken": [1, 2, 3,],
+  "after": "this should highlight the trailing comma error"
+}

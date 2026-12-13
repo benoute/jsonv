@@ -1,0 +1,6 @@
+{
+  "html": "<script>alert('xss')</script><img src=x onerror=alert(1)>",
+  "js_url": "javascript:alert(1)",
+  "safe_url": "https://example.com/?a=1&b=\"quoted\"&c=<tag>",
+  "<b>key</b>": "escaped key and value"
+}

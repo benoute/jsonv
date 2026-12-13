@@ -1,0 +1,23 @@
+{
+  "name": "jsonv",
+  "description": "Fast JSON viewer Chrome/Brave extension powered by TinyGo WebAssembly",
+  "version": "1.0.0",
+  "features": [
+    "Collapsible objects and arrays",
+    "Exact 64-bit integer preservation",
+    "Original object key ordering",
+    "Automatic light and dark mode",
+    "Clickable http/https/file links",
+    "Strict CSP compatible (WASM runs in MV3 service worker)"
+  ],
+  "bigInt": 9117199254740991,
+  "homepage": "https://github.com/bhollis/jsonview",
+  "nested": {
+    "emptyObj": {},
+    "emptyArr": [],
+    "unicode": "明日がある。🚀",
+    "special.key": "quoted key tooltip",
+    "nullValue": null,
+    "active": true
+  }
+}
