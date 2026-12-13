@@ -54,12 +54,25 @@
     document.body.innerHTML = "";
     document.body.classList.add("jsonv-page");
 
-    // Floating toolbar (kept outside #json so copying #json produces clean JSON).
-    const toolbar = document.createElement("div");
+    // Sticky top toolbar (kept outside #json so copying #json produces clean JSON).
+    const toolbar = document.createElement("header");
     toolbar.id = "jsonv-toolbar";
     toolbar.setAttribute("role", "toolbar");
     toolbar.setAttribute("aria-label", "JSON Viewer controls");
     toolbar.innerHTML =
+      `<div class="jsonv-search-bar">` +
+      `<div class="jsonv-search-wrap">` +
+      `<input type="text" id="jsonv-search" placeholder="Filter keys & values… (/)" aria-label="Filter JSON keys and values" autocomplete="off" spellcheck="false">` +
+      `<span id="jsonv-match-count" class="jsonv-match-count" aria-live="polite"></span>` +
+      `<button type="button" data-action="clear-search" class="jsonv-clear-btn" title="Clear search (Esc)" aria-label="Clear search" hidden>×</button>` +
+      `</div>` +
+      `<button type="button" data-action="case" class="jsonv-standalone-btn" aria-pressed="false" title="Match case">Aa</button>` +
+      `<div class="jsonv-group" role="group" aria-label="Match navigation">` +
+      `<button type="button" data-action="prev-match" title="Previous match (Shift+Enter)" disabled>↑</button>` +
+      `<button type="button" data-action="next-match" title="Next match (Enter)" disabled>↓</button>` +
+      `</div>` +
+      `</div>` +
+      `<div class="jsonv-actions">` +
       `<div class="jsonv-group" role="group" aria-label="View mode">` +
       `<button type="button" data-action="formatted" class="active" aria-pressed="true">Formatted</button>` +
       `<button type="button" data-action="raw" aria-pressed="false">Raw</button>` +
@@ -68,9 +81,10 @@
       `<button type="button" data-action="collapse-all" title="Collapse all (Left Arrow)">Collapse</button>` +
       `<button type="button" data-action="expand-all" title="Expand all (Right Arrow)">Expand</button>` +
       `</div>` +
-      `<button type="button" data-action="copy" title="Copy raw JSON">Copy</button>`;
+      `<button type="button" data-action="copy-raw" title="Copy entire raw JSON">Copy</button>` +
+      `</div>`;
 
-    const formattedContainer = document.createElement("div");
+    const formattedContainer = document.createElement("main");
     formattedContainer.id = "jsonv-formatted";
     formattedContainer.innerHTML = res.html;
 
@@ -78,12 +92,157 @@
     rawContainer.id = "jsonv-raw";
     rawContainer.hidden = true;
 
-    document.body.append(toolbar, formattedContainer, rawContainer);
+    // Bottom node inspector bar for Copy Path / Copy jq / Copy JSON / Copy Value.
+    const inspector = document.createElement("footer");
+    inspector.id = "jsonv-inspector";
+    inspector.hidden = true;
+    inspector.setAttribute("aria-label", "Selected JSON node");
+    inspector.innerHTML =
+      `<code id="jsonv-path-display" class="jsonv-path-display"></code>` +
+      `<div class="jsonv-inspector-actions">` +
+      `<button type="button" data-action="copy-path" title="Copy JSONPath">Copy Path</button>` +
+      `<button type="button" data-action="copy-jq" title="Copy jq selector">Copy jq</button>` +
+      `<button type="button" data-action="copy-subtree" title="Copy formatted JSON of this node">Copy JSON</button>` +
+      `<button type="button" data-action="copy-value" title="Copy unescaped string value" hidden>Copy Value</button>` +
+      `<button type="button" data-action="close-inspector" class="jsonv-icon-btn" title="Clear selection (Esc)" aria-label="Clear selection">×</button>` +
+      `</div>`;
 
-    installInteractionHandlers(toolbar, formattedContainer, rawContainer, raw);
+    document.body.append(toolbar, formattedContainer, rawContainer, inspector);
+
+    installInteractionHandlers(toolbar, formattedContainer, rawContainer, inspector, raw, res.ok);
   }
 
-  // --- Collapsing & Toolbar ---
+  // --- Path & Subtree Serialization ---
+
+  function toJqPath(jsonPath) {
+    if (!jsonPath || jsonPath === "$") {
+      return ".";
+    }
+    const rest = jsonPath.startsWith("$") ? jsonPath.slice(1) : jsonPath;
+    return rest.startsWith(".") ? rest : `.${rest}`;
+  }
+
+  function findDirectScalar(li) {
+    for (const child of li.children) {
+      if (
+        child.tagName === "A" ||
+        child.classList.contains("string") ||
+        child.classList.contains("num") ||
+        child.classList.contains("bool") ||
+        child.classList.contains("null")
+      ) {
+        return child;
+      }
+    }
+    return null;
+  }
+
+  function findDirectCollapsible(li) {
+    for (const child of li.children) {
+      if (child.classList.contains("collapsible")) {
+        return child;
+      }
+    }
+    return null;
+  }
+
+  function findDirectProp(li) {
+    for (const child of li.children) {
+      if (child.classList.contains("prop")) {
+        return child;
+      }
+    }
+    return null;
+  }
+
+  // Serialize a DOM <li> value back to exact 2-space indented JSON without float64 loss.
+  function serializeLiValue(li, depth) {
+    const collapsible = findDirectCollapsible(li);
+    if (collapsible) {
+      const isObj = collapsible.classList.contains("obj");
+      const indent = "  ".repeat(depth);
+      const childIndent = "  ".repeat(depth + 1);
+      const parts = [];
+
+      for (const child of collapsible.children) {
+        if (child.tagName !== "LI") {
+          continue;
+        }
+        const val = serializeLiValue(child, depth + 1);
+        if (isObj) {
+          const prop = findDirectProp(child);
+          const keyLiteral = prop ? prop.textContent : '""';
+          parts.push(`${childIndent}${keyLiteral}: ${val}`);
+        } else {
+          parts.push(`${childIndent}${val}`);
+        }
+      }
+
+      if (parts.length === 0) {
+        return isObj ? "{}" : "[]";
+      }
+      const open = isObj ? "{" : "[";
+      const close = isObj ? "}" : "]";
+      return `${open}\n${parts.join(",\n")}\n${indent}${close}`;
+    }
+
+    const scalar = findDirectScalar(li);
+    if (scalar) {
+      return scalar.textContent ?? "";
+    }
+
+    // Empty object ("{ }") or empty array ("[ ]") rendered as text nodes.
+    let rawText = "";
+    for (const node of li.childNodes) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        rawText += node.nodeValue ?? "";
+      }
+    }
+    if (rawText.includes("{")) {
+      return "{}";
+    }
+    if (rawText.includes("[")) {
+      return "[]";
+    }
+    return "";
+  }
+
+  function extractUnescapedString(li) {
+    const scalar = findDirectScalar(li);
+    if (!scalar) {
+      return null;
+    }
+    if (scalar.tagName !== "A" && !scalar.classList.contains("string")) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(scalar.textContent ?? "");
+      return typeof parsed === "string" ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function copyWithFeedback(btn, text) {
+    const original = btn.dataset.label ?? btn.textContent;
+    btn.dataset.label = original;
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.textContent = "Copied!";
+      btn.classList.add("copied");
+    } catch {
+      btn.textContent = "Failed";
+    }
+    clearTimeout(Number(btn.dataset.timer || 0));
+    btn.dataset.timer = String(
+      setTimeout(() => {
+        btn.textContent = original;
+        btn.classList.remove("copied");
+      }, 1100),
+    );
+  }
+
+  // --- Collapsing Helpers ---
 
   function setCollapsed(collapser, collapsible, collapsed) {
     collapser.classList.toggle("collapsed", collapsed);
@@ -140,8 +299,306 @@
     }
   }
 
-  function installInteractionHandlers(toolbar, formattedContainer, rawContainer, raw) {
+  function expandAncestors(node) {
+    let cur = node.parentElement;
+    while (cur && cur.id !== "jsonv-formatted") {
+      if (cur.classList.contains("collapsible") && cur.classList.contains("collapsed")) {
+        const collapser = findCollapserForList(cur);
+        if (collapser) {
+          setCollapsed(collapser, cur, false);
+        }
+      }
+      cur = cur.parentElement;
+    }
+  }
+
+  // --- Search Index ---
+
+  function buildSearchIndex(jsonRoot) {
+    const entries = [];
+    const items = jsonRoot.querySelectorAll("li[data-path]");
+
+    for (const li of items) {
+      const propEl = findDirectProp(li);
+      const valEl = findDirectScalar(li);
+
+      let keyText = "";
+      if (propEl) {
+        const rawKey = propEl.textContent ?? "";
+        keyText = decodeJSONLiteral(rawKey);
+      }
+
+      let valText = "";
+      if (valEl) {
+        const rawVal = valEl.textContent ?? "";
+        const isStr = valEl.tagName === "A" || valEl.classList.contains("string");
+        valText = isStr ? decodeJSONLiteral(rawVal) : rawVal;
+      }
+
+      // Pre-collect ancestor <li> elements for O(depth) filtering without repeated DOM walks.
+      const ancestorLis = [];
+      let p = li.parentElement;
+      while (p && p !== jsonRoot) {
+        if (p.tagName === "LI") {
+          ancestorLis.push(p);
+        }
+        p = p.parentElement;
+      }
+
+      entries.push({
+        li,
+        propEl,
+        valEl,
+        keyText,
+        keyLower: keyText.toLowerCase(),
+        valText,
+        valLower: valText.toLowerCase(),
+        ancestorLis,
+      });
+    }
+
+    return entries;
+  }
+
+  function decodeJSONLiteral(literal) {
+    if (literal.length < 2) {
+      return literal;
+    }
+    if (!literal.includes("\\")) {
+      return literal.slice(1, -1);
+    }
+    try {
+      const parsed = JSON.parse(literal);
+      return typeof parsed === "string" ? parsed : literal.slice(1, -1);
+    } catch {
+      return literal.slice(1, -1);
+    }
+  }
+
+  // --- Interaction Handlers ---
+
+  function installInteractionHandlers(toolbar, formattedContainer, rawContainer, inspector, raw, isValidJSON) {
+    const jsonRoot = formattedContainer.querySelector("#json");
+    const searchInput = toolbar.querySelector("#jsonv-search");
+    const clearSearchBtn = toolbar.querySelector('button[data-action="clear-search"]');
+    const matchCountEl = toolbar.querySelector("#jsonv-match-count");
+    const caseBtn = toolbar.querySelector('button[data-action="case"]');
+    const prevBtn = toolbar.querySelector('button[data-action="prev-match"]');
+    const nextBtn = toolbar.querySelector('button[data-action="next-match"]');
+
+    const pathDisplay = inspector.querySelector("#jsonv-path-display");
+    const copyValueBtn = inspector.querySelector('button[data-action="copy-value"]');
+
     let rawPopulated = false;
+    let selectedLi = null;
+
+    // Search state.
+    let searchIndex = null;
+    let caseSensitive = false;
+    let matchedTargets = [];
+    let activeMatchIdx = -1;
+    let searchTimer = 0;
+
+    if (!isValidJSON || !jsonRoot) {
+      // Disable search controls on syntax-error pages.
+      toolbar.querySelector(".jsonv-search-bar")?.setAttribute("hidden", "");
+    }
+
+    function showFormattedView() {
+      if (formattedContainer.hidden) {
+        formattedContainer.hidden = false;
+        rawContainer.hidden = true;
+        updateViewButtons(toolbar, "formatted");
+      }
+    }
+
+    // --- Inspector Selection ---
+
+    function selectNode(li) {
+      if (selectedLi) {
+        selectedLi.classList.remove("jsonv-selected");
+      }
+      selectedLi = li;
+
+      if (!selectedLi) {
+        inspector.hidden = true;
+        document.body.classList.remove("jsonv-has-inspector");
+        return;
+      }
+
+      selectedLi.classList.add("jsonv-selected");
+      pathDisplay.textContent = selectedLi.dataset.path ?? "$";
+      copyValueBtn.hidden = extractUnescapedString(selectedLi) === null;
+      inspector.hidden = false;
+      document.body.classList.add("jsonv-has-inspector");
+    }
+
+    inspector.addEventListener("click", (evt) => {
+      const btn = evt.target instanceof Element ? evt.target.closest("button[data-action]") : null;
+      if (!btn) {
+        return;
+      }
+
+      const action = btn.dataset.action;
+      if (action === "close-inspector") {
+        selectNode(null);
+        return;
+      }
+      if (!selectedLi) {
+        return;
+      }
+
+      const jsonPath = selectedLi.dataset.path ?? "$";
+      if (action === "copy-path") {
+        copyWithFeedback(btn, jsonPath);
+      } else if (action === "copy-jq") {
+        copyWithFeedback(btn, toJqPath(jsonPath));
+      } else if (action === "copy-subtree") {
+        copyWithFeedback(btn, serializeLiValue(selectedLi, 0));
+      } else if (action === "copy-value") {
+        const str = extractUnescapedString(selectedLi);
+        if (str !== null) {
+          copyWithFeedback(btn, str);
+        }
+      }
+    });
+
+    // --- Search & Filter ---
+
+    function clearSearchHighlights() {
+      if (!jsonRoot) {
+        return;
+      }
+      for (const el of jsonRoot.querySelectorAll(".jsonv-match, .jsonv-match-active")) {
+        el.classList.remove("jsonv-match", "jsonv-match-active");
+      }
+      for (const li of jsonRoot.querySelectorAll(".jsonv-hit, .jsonv-ancestor")) {
+        li.classList.remove("jsonv-hit", "jsonv-ancestor");
+      }
+      jsonRoot.classList.remove("jsonv-filtering");
+      matchedTargets = [];
+      activeMatchIdx = -1;
+      matchCountEl.textContent = "";
+      matchCountEl.classList.remove("empty");
+      prevBtn.disabled = true;
+      nextBtn.disabled = true;
+    }
+
+    function setActiveMatch(idx) {
+      if (matchedTargets.length === 0) {
+        return;
+      }
+      if (activeMatchIdx >= 0 && activeMatchIdx < matchedTargets.length) {
+        matchedTargets[activeMatchIdx].classList.remove("jsonv-match-active");
+      }
+      activeMatchIdx = ((idx % matchedTargets.length) + matchedTargets.length) % matchedTargets.length;
+      const target = matchedTargets[activeMatchIdx];
+      expandAncestors(target);
+      target.classList.add("jsonv-match-active");
+      target.scrollIntoView({ block: "center", behavior: "smooth" });
+      matchCountEl.textContent = `${activeMatchIdx + 1} / ${matchedTargets.length}`;
+    }
+
+    function runSearch(jumpToFirst) {
+      if (!jsonRoot || !isValidJSON) {
+        return;
+      }
+
+      const rawQuery = searchInput.value;
+      clearSearchBtn.hidden = rawQuery.length === 0;
+      if (rawQuery.length === 0) {
+        clearSearchHighlights();
+        return;
+      }
+
+      showFormattedView();
+
+      if (!searchIndex) {
+        searchIndex = buildSearchIndex(jsonRoot);
+      }
+
+      clearSearchHighlights();
+
+      const needle = caseSensitive ? rawQuery : rawQuery.toLowerCase();
+
+      for (const entry of searchIndex) {
+        const keyHit = Boolean(
+          entry.propEl && (caseSensitive ? entry.keyText : entry.keyLower).includes(needle),
+        );
+        const valHit = Boolean(
+          entry.valEl && (caseSensitive ? entry.valText : entry.valLower).includes(needle),
+        );
+
+        if (!keyHit && !valHit) {
+          continue;
+        }
+
+        entry.li.classList.add("jsonv-hit");
+        expandAncestors(entry.li);
+        for (const anc of entry.ancestorLis) {
+          anc.classList.add("jsonv-ancestor");
+        }
+
+        if (keyHit && entry.propEl) {
+          entry.propEl.classList.add("jsonv-match");
+          matchedTargets.push(entry.propEl);
+          // Display the inside of objects/arrays whose key matched.
+          expandAll(entry.li);
+        }
+        if (valHit && entry.valEl) {
+          entry.valEl.classList.add("jsonv-match");
+          matchedTargets.push(entry.valEl);
+        }
+      }
+
+      jsonRoot.classList.add("jsonv-filtering");
+
+      if (matchedTargets.length === 0) {
+        matchCountEl.textContent = "0 / 0";
+        matchCountEl.classList.add("empty");
+        prevBtn.disabled = true;
+        nextBtn.disabled = true;
+        return;
+      }
+
+      prevBtn.disabled = false;
+      nextBtn.disabled = false;
+      matchCountEl.textContent = `1 / ${matchedTargets.length}`;
+      if (jumpToFirst) {
+        setActiveMatch(0);
+      }
+    }
+
+    function scheduleSearch() {
+      clearTimeout(searchTimer);
+      // Instant for small trees; light debounce for huge payloads.
+      const delay = searchIndex && searchIndex.length > 5000 ? 120 : 25;
+      searchTimer = setTimeout(() => runSearch(true), delay);
+    }
+
+    searchInput.addEventListener("input", scheduleSearch);
+
+    searchInput.addEventListener("keydown", (evt) => {
+      if (evt.key === "Enter") {
+        evt.preventDefault();
+        if (matchedTargets.length === 0) {
+          runSearch(true);
+        } else {
+          setActiveMatch(activeMatchIdx + (evt.shiftKey ? -1 : 1));
+        }
+      } else if (evt.key === "Escape") {
+        evt.preventDefault();
+        if (searchInput.value.length > 0) {
+          searchInput.value = "";
+          clearSearchBtn.hidden = true;
+          clearSearchHighlights();
+        } else {
+          searchInput.blur();
+        }
+      }
+    });
+
+    // --- Tree Collapse & Selection ---
 
     function toggleCollapser(collapser, altKey) {
       const collapsible = findPairFromCollapser(collapser);
@@ -188,6 +645,17 @@
           evt.stopPropagation();
           setCollapsed(pair, target, false);
         }
+        return;
+      }
+
+      // Don't hijack link navigation or text selection drags.
+      if (target.closest("a") || window.getSelection()?.toString()) {
+        return;
+      }
+
+      const li = target.closest("li[data-path]");
+      if (li && isValidJSON) {
+        selectNode(li === selectedLi ? null : li);
       }
     });
 
@@ -202,12 +670,40 @@
       }
     });
 
-    // Global Left/Right arrow shortcuts (matching JSONView behavior).
-    document.addEventListener("keyup", (evt) => {
-      if (evt.ctrlKey || evt.shiftKey || evt.altKey || evt.metaKey) {
+    // --- Global Keyboard Shortcuts ---
+
+    document.addEventListener("keydown", (evt) => {
+      const active = document.activeElement;
+      const inInput = active instanceof HTMLInputElement || active instanceof HTMLSelectElement || active instanceof HTMLTextAreaElement;
+
+      if ((evt.metaKey || evt.ctrlKey) && evt.key.toLowerCase() === "k" && isValidJSON) {
+        evt.preventDefault();
+        showFormattedView();
+        searchInput.focus();
+        searchInput.select();
         return;
       }
-      if (formattedContainer.hidden) {
+
+      if (!inInput && !evt.ctrlKey && !evt.metaKey && !evt.altKey && evt.key === "/" && isValidJSON) {
+        evt.preventDefault();
+        showFormattedView();
+        searchInput.focus();
+        searchInput.select();
+        return;
+      }
+
+      if (!inInput && evt.key === "Escape" && selectedLi) {
+        selectNode(null);
+      }
+    });
+
+    // Global Left/Right arrow shortcuts (matching JSONView behavior).
+    document.addEventListener("keyup", (evt) => {
+      const active = document.activeElement;
+      if (active instanceof HTMLInputElement || active instanceof HTMLSelectElement || active instanceof HTMLTextAreaElement) {
+        return;
+      }
+      if (evt.ctrlKey || evt.shiftKey || evt.altKey || evt.metaKey || formattedContainer.hidden) {
         return;
       }
       if (evt.key === "ArrowLeft") {
@@ -219,8 +715,9 @@
       }
     });
 
-    // Toolbar actions.
-    toolbar.addEventListener("click", async (evt) => {
+    // --- Toolbar Button Actions ---
+
+    toolbar.addEventListener("click", (evt) => {
       const btn = evt.target instanceof Element ? evt.target.closest("button[data-action]") : null;
       if (!btn) {
         return;
@@ -228,9 +725,7 @@
 
       const action = btn.dataset.action;
       if (action === "formatted") {
-        formattedContainer.hidden = false;
-        rawContainer.hidden = true;
-        updateViewButtons(toolbar, "formatted");
+        showFormattedView();
       } else if (action === "raw") {
         if (!rawPopulated) {
           rawContainer.textContent = raw;
@@ -240,35 +735,27 @@
         rawContainer.hidden = false;
         updateViewButtons(toolbar, "raw");
       } else if (action === "collapse-all") {
-        if (formattedContainer.hidden) {
-          formattedContainer.hidden = false;
-          rawContainer.hidden = true;
-          updateViewButtons(toolbar, "formatted");
-        }
+        showFormattedView();
         collapseAll(formattedContainer);
       } else if (action === "expand-all") {
-        if (formattedContainer.hidden) {
-          formattedContainer.hidden = false;
-          rawContainer.hidden = true;
-          updateViewButtons(toolbar, "formatted");
-        }
+        showFormattedView();
         expandAll(formattedContainer);
-      } else if (action === "copy") {
-        try {
-          await navigator.clipboard.writeText(raw);
-          const original = btn.textContent;
-          btn.textContent = "Copied!";
-          btn.classList.add("copied");
-          setTimeout(() => {
-            btn.textContent = original;
-            btn.classList.remove("copied");
-          }, 1200);
-        } catch {
-          btn.textContent = "Failed";
-          setTimeout(() => {
-            btn.textContent = "Copy";
-          }, 1200);
-        }
+      } else if (action === "copy-raw") {
+        copyWithFeedback(btn, raw);
+      } else if (action === "case") {
+        caseSensitive = !caseSensitive;
+        caseBtn.classList.toggle("active", caseSensitive);
+        caseBtn.setAttribute("aria-pressed", caseSensitive ? "true" : "false");
+        runSearch(true);
+      } else if (action === "clear-search") {
+        searchInput.value = "";
+        clearSearchBtn.hidden = true;
+        clearSearchHighlights();
+        searchInput.focus();
+      } else if (action === "prev-match") {
+        setActiveMatch(activeMatchIdx - 1);
+      } else if (action === "next-match") {
+        setActiveMatch(activeMatchIdx + 1);
       }
     });
   }
