@@ -193,6 +193,16 @@
 
     document.body.append(toolbar, formattedContainer, inspector);
 
+    const syncToolbarHeight = () => {
+      if (toolbar.offsetHeight > 0) {
+        document.body.style.setProperty("--toolbar-h", `${toolbar.offsetHeight}px`);
+      }
+    };
+    syncToolbarHeight();
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(syncToolbarHeight).observe(toolbar);
+    }
+
     installInteractionHandlers(toolbar, formattedContainer, inspector, raw, res.ok);
 
     if (onReady && !pendingCssLink) {

@@ -77,7 +77,7 @@ body.jsonv-page {
   color: var(--fg);
   font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
   margin: 0;
-  padding: 0;
+  padding: var(--toolbar-h, 2.75rem) 0 0 0;
 }
 
 body.jsonv-page.jsonv-has-inspector {
@@ -88,11 +88,13 @@ body.jsonv-page [hidden] {
   display: none !important;
 }
 
-/* --- Sticky Header Toolbar --- */
+/* --- Fixed Header Toolbar --- */
 
 #jsonv-toolbar {
-  position: sticky;
+  position: fixed;
   top: 0;
+  left: 0;
+  right: 0;
   z-index: 1000;
   display: flex;
   flex-wrap: wrap;
@@ -399,6 +401,7 @@ mark.jsonv-hl,
   color: inherit;
   box-shadow: 0 0 0 1px var(--match-border);
   border-radius: 2px;
+  scroll-margin-top: calc(var(--toolbar-h, 2.75rem) + 1rem);
 }
 
 mark.jsonv-hl.jsonv-match-active,
@@ -540,6 +543,10 @@ mark.jsonv-hl.jsonv-match-active,
 }
 
 @media print {
+  body.jsonv-page {
+    padding: 0;
+  }
+
   #jsonv-toolbar,
   #jsonv-inspector {
     display: none !important;
