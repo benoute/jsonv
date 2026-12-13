@@ -114,6 +114,14 @@ body.jsonv-page [hidden] {
   gap: 0.4rem;
 }
 
+.jsonv-meta {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--summary-fg);
+  padding: 0 0.25rem;
+  white-space: nowrap;
+}
+
 .jsonv-search-wrap {
   position: relative;
   display: inline-flex;
@@ -238,6 +246,14 @@ body.jsonv-page [hidden] {
   display: none;
 }
 
+.jsonv-inspector-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  max-width: 58vw;
+}
+
 .jsonv-path-display {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12.5px;
@@ -245,8 +261,29 @@ body.jsonv-page [hidden] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 55vw;
   user-select: text;
+}
+
+.jsonv-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 12px;
+  color: var(--summary-fg);
+  background-color: var(--summary-bg);
+  border-radius: 4px;
+  padding: 0.16rem 0.45rem;
+  white-space: nowrap;
+  user-select: text;
+}
+
+.jsonv-swatch {
+  display: inline-block;
+  width: 0.78rem;
+  height: 0.78rem;
+  border-radius: 3px;
+  border: 1px solid var(--toolbar-border);
+  flex-shrink: 0;
 }
 
 .jsonv-inspector-actions {
@@ -258,6 +295,29 @@ body.jsonv-page [hidden] {
 .jsonv-icon-btn {
   padding: 0.34rem 0.5rem !important;
   font-size: 14px !important;
+}
+
+.jsonv-svg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.32rem 0.48rem !important;
+}
+
+/* --- API Compatibility Notice (XSSI / NDJSON) --- */
+
+.jsonv-notice {
+  font-size: 12px;
+  color: var(--summary-fg);
+  background-color: var(--summary-bg);
+  border-bottom: 1px solid var(--toolbar-border);
+  padding: 0.35rem 1.25rem;
+}
+
+.jsonv-notice code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--fg);
+  padding: 0 0.2rem;
 }
 
 /* --- JSON Tree --- */
@@ -329,7 +389,6 @@ li {
 
 li.jsonv-selected {
   background-color: var(--selected-bg);
-  box-shadow: inset 2px 0 0 var(--selected-border);
 }
 
 /* --- Search Highlights & Filter --- */

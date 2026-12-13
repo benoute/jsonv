@@ -93,7 +93,7 @@ async function isTabJSON(sender) {
     return false;
   }
 
-  if (url.startsWith("file://") && url.toLowerCase().endsWith(".json")) {
+  if (url.startsWith("file://") && /\.(json|ndjson|jsonl)$/i.test(url)) {
     return true;
   }
 

@@ -3,10 +3,10 @@
 
   // --- Anti-FOUC Cloak & Bootstrap ---
 
-  const JSON_MIME_RE = /^application\/([\w!#$&.\-^+]+\+)?json$/i;
+  const JSON_MIME_RE = /^application\/(([\w!#$&.\-^+]+\+)?json|x-ndjson|ndjson|jsonl|jsonlines|json-seq)$/i;
   const likelyJSON =
     JSON_MIME_RE.test((document.contentType ?? "").trim()) ||
-    (location.protocol === "file:" && location.pathname.toLowerCase().endsWith(".json"));
+    (location.protocol === "file:" && /\.(json|ndjson|jsonl)$/i.test(location.pathname));
 
   let cloakStyle = null;
   let cloakedViaHidden = false;
@@ -148,24 +148,40 @@
       `</div>` +
       `</div>` +
       `<div class="jsonv-actions">` +
+      `<span id="jsonv-meta" class="jsonv-meta"></span>` +
       `<div class="jsonv-group" role="group" aria-label="Tree controls">` +
-      `<button type="button" data-action="collapse-all" title="Collapse all (Left Arrow)">Collapse</button>` +
+      `<button type="button" data-action="collapse-all" title="Collapse all (Left Arrow, or 1–5 for depth)">Collapse</button>` +
       `<button type="button" data-action="expand-all" title="Expand all (Right Arrow)">Expand</button>` +
       `</div>` +
-      `<button type="button" data-action="copy-raw" title="Copy entire raw JSON">Copy</button>` +
+      `<button type="button" data-action="copy-raw" class="jsonv-svg-btn" title="Copy entire raw JSON" aria-label="Copy entire raw JSON">` +
+      `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
+      `<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/>` +
+      `<path d="M10.5 5.5V3.75A1.25 1.25 0 0 0 9.25 2.5h-5.5A1.25 1.25 0 0 0 2.5 3.75v5.5A1.25 1.25 0 0 0 3.75 10.5H5.5"/>` +
+      `</svg>` +
+      `</button>` +
+      `<button type="button" data-action="download" class="jsonv-svg-btn" title="Download JSON file" aria-label="Download JSON file">` +
+      `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
+      `<path d="M8 2.5v7.5"/>` +
+      `<path d="M4.75 7.25 8 10.5l3.25-3.25"/>` +
+      `<path d="M2.5 11.5v1.5a.75.75 0 0 0 .75.75h9.5a.75.75 0 0 0 .75-.75v-1.5"/>` +
+      `</svg>` +
+      `</button>` +
       `</div>`;
 
     const formattedContainer = document.createElement("main");
     formattedContainer.id = "jsonv-formatted";
     formattedContainer.innerHTML = res.html;
 
-    // Bottom node inspector bar for Copy Path / Copy jq / Copy JSON / Copy Value.
+    // Bottom node inspector bar for path, value hints, and copy actions.
     const inspector = document.createElement("footer");
     inspector.id = "jsonv-inspector";
     inspector.hidden = true;
     inspector.setAttribute("aria-label", "Selected JSON node");
     inspector.innerHTML =
+      `<div class="jsonv-inspector-info">` +
       `<code id="jsonv-path-display" class="jsonv-path-display"></code>` +
+      `<span id="jsonv-hint" class="jsonv-hint" hidden></span>` +
+      `</div>` +
       `<div class="jsonv-inspector-actions">` +
       `<button type="button" data-action="copy-path" title="Copy JSONPath">Copy Path</button>` +
       `<button type="button" data-action="copy-jq" title="Copy jq selector">Copy jq</button>` +
@@ -294,20 +310,38 @@
     }
   }
 
+  const CHECK_ICON_SVG =
+    `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
+    `<path d="M3.25 8.5 6.5 11.75 12.75 4.75"/>` +
+    `</svg>`;
+
   async function copyWithFeedback(btn, text) {
-    const original = btn.dataset.label ?? btn.textContent;
-    btn.dataset.label = original;
+    const isIconBtn = btn.classList.contains("jsonv-svg-btn");
+    const original = btn.dataset.origHtml ?? (isIconBtn ? btn.innerHTML : btn.textContent);
+    btn.dataset.origHtml = original;
+
     try {
       await navigator.clipboard.writeText(text);
-      btn.textContent = "Copied!";
+      if (isIconBtn) {
+        btn.innerHTML = CHECK_ICON_SVG;
+      } else {
+        btn.textContent = "Copied!";
+      }
       btn.classList.add("copied");
     } catch {
-      btn.textContent = "Failed";
+      if (!isIconBtn) {
+        btn.textContent = "Failed";
+      }
     }
+
     clearTimeout(Number(btn.dataset.timer || 0));
     btn.dataset.timer = String(
       setTimeout(() => {
-        btn.textContent = original;
+        if (isIconBtn) {
+          btn.innerHTML = original;
+        } else {
+          btn.textContent = original;
+        }
         btn.classList.remove("copied");
       }, 1100),
     );
@@ -368,6 +402,148 @@
         setCollapsed(collapser, collapsible, false);
       }
     }
+  }
+
+  function collapsibleDepth(collapsible, jsonRoot) {
+    let depth = 0;
+    let cur = collapsible.parentElement;
+    while (cur && cur !== jsonRoot) {
+      if (cur.classList.contains("collapsible")) {
+        depth++;
+      }
+      cur = cur.parentElement;
+    }
+    return depth;
+  }
+
+  function collapseToDepth(root, maxOpenDepth) {
+    const jsonRoot = root.querySelector("#json");
+    if (!jsonRoot) {
+      return;
+    }
+    const collapsers = jsonRoot.querySelectorAll(".collapser");
+    for (const collapser of collapsers) {
+      const collapsible = findPairFromCollapser(collapser);
+      if (!collapsible) {
+        continue;
+      }
+      const depth = collapsibleDepth(collapsible, jsonRoot);
+      setCollapsed(collapser, collapsible, depth >= maxOpenDepth);
+    }
+  }
+
+  // --- Metadata, Hints & Download ---
+
+  function formatBytes(bytes) {
+    if (bytes < 1024) {
+      return `${bytes} B`;
+    }
+    if (bytes < 1024 * 1024) {
+      return `${(bytes / 1024).toFixed(1)} KB`;
+    }
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function pluralize(count, singular, plural) {
+    return `${count} ${count === 1 ? singular : plural}`;
+  }
+
+  const HEX_COLOR_RE = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+  const FUNC_COLOR_RE = /^(rgba?|hsla?)\(\s*[\d.%+\-,\s/]+\)$/i;
+  const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})$/;
+
+  function renderNodeHint(hintEl, li) {
+    hintEl.textContent = "";
+
+    const collapsible = findDirectCollapsible(li);
+    if (collapsible) {
+      const count = collapsible.children.length;
+      const label = collapsible.classList.contains("obj")
+        ? pluralize(count, "key", "keys")
+        : pluralize(count, "item", "items");
+      const bytes = new Blob([serializeLiValue(li, 0)]).size;
+      hintEl.textContent = `${label} · ${formatBytes(bytes)}`;
+      hintEl.hidden = false;
+      return;
+    }
+
+    const scalar = findDirectScalar(li);
+    if (!scalar) {
+      hintEl.hidden = true;
+      return;
+    }
+
+    if (scalar.classList.contains("num")) {
+      const rawNum = (scalar.textContent ?? "").trim();
+      if (/^\d{10}$/.test(rawNum) || /^\d{13}$/.test(rawNum)) {
+        const n = Number(rawNum);
+        const ms = rawNum.length === 10 ? n * 1000 : n;
+        // Plausible Unix timestamps between 2000-01-01 and 2100-01-01.
+        if (ms >= 946684800000 && ms <= 4102444800000) {
+          const d = new Date(ms);
+          if (!Number.isNaN(d.getTime())) {
+            const utc = d.toISOString().replace(".000Z", "Z");
+            hintEl.textContent = `${utc} · local: ${d.toLocaleString()}`;
+            hintEl.hidden = false;
+            return;
+          }
+        }
+      }
+      hintEl.hidden = true;
+      return;
+    }
+
+    const str = extractUnescapedString(li);
+    if (str !== null) {
+      const trimmed = str.trim();
+      if (HEX_COLOR_RE.test(trimmed) || FUNC_COLOR_RE.test(trimmed)) {
+        const swatch = document.createElement("span");
+        swatch.className = "jsonv-swatch";
+        swatch.style.backgroundColor = trimmed;
+        if (swatch.style.backgroundColor) {
+          hintEl.append(swatch, document.createTextNode(trimmed));
+          hintEl.hidden = false;
+          return;
+        }
+      }
+
+      if (ISO_DATE_RE.test(trimmed)) {
+        const d = new Date(trimmed);
+        if (!Number.isNaN(d.getTime())) {
+          hintEl.textContent = `local: ${d.toLocaleString()}`;
+          hintEl.hidden = false;
+          return;
+        }
+      }
+
+      if (str.length > 0) {
+        hintEl.textContent = pluralize(str.length, "char", "chars");
+        hintEl.hidden = false;
+        return;
+      }
+    }
+
+    hintEl.hidden = true;
+  }
+
+  function downloadJSON(raw, isNDJSON) {
+    const seg = decodeURIComponent(location.pathname.split("/").pop() || "").replace(/[^a-zA-Z0-9._-]/g, "_");
+    const ext = isNDJSON ? ".ndjson" : ".json";
+    let filename = `data${ext}`;
+    if (seg && seg !== "_" && seg !== ".") {
+      filename = /\.(json|ndjson|jsonl)$/i.test(seg) ? seg : `${seg}${ext}`;
+    }
+
+    const mime = isNDJSON ? "application/x-ndjson;charset=utf-8" : "application/json;charset=utf-8";
+    const blob = new Blob([raw], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function expandAncestors(node) {
@@ -457,8 +633,27 @@
     const prevBtn = toolbar.querySelector('button[data-action="prev-match"]');
     const nextBtn = toolbar.querySelector('button[data-action="next-match"]');
 
+    const metaEl = toolbar.querySelector("#jsonv-meta");
     const pathDisplay = inspector.querySelector("#jsonv-path-display");
+    const hintEl = inspector.querySelector("#jsonv-hint");
     const copyValueBtn = inspector.querySelector('button[data-action="copy-value"]');
+
+    const rootList = jsonRoot?.querySelector(":scope > .collapsible") ?? null;
+    const isNDJSON = rootList?.dataset.ndjson === "true";
+    const payloadSize = formatBytes(new Blob([raw]).size);
+    if (metaEl) {
+      if (isValidJSON && rootList) {
+        const count = rootList.children.length;
+        const unit = isNDJSON
+          ? pluralize(count, "record", "records")
+          : rootList.classList.contains("obj")
+            ? pluralize(count, "key", "keys")
+            : pluralize(count, "item", "items");
+        metaEl.textContent = `${payloadSize} · ${unit}`;
+      } else {
+        metaEl.textContent = payloadSize;
+      }
+    }
 
     let selectedLi = null;
 
@@ -490,6 +685,7 @@
 
       selectedLi.classList.add("jsonv-selected");
       pathDisplay.textContent = selectedLi.dataset.path ?? "$";
+      renderNodeHint(hintEl, selectedLi);
       copyValueBtn.hidden = extractUnescapedString(selectedLi) === null;
       inspector.hidden = false;
       document.body.classList.add("jsonv-has-inspector");
@@ -826,6 +1022,12 @@
         return;
       }
 
+      if (!inInput && !evt.ctrlKey && !evt.metaKey && !evt.altKey && isValidJSON && evt.key >= "1" && evt.key <= "5") {
+        evt.preventDefault();
+        collapseToDepth(formattedContainer, Number(evt.key));
+        return;
+      }
+
       if (!inInput && evt.key === "Escape" && selectedLi) {
         selectNode(null);
       }
@@ -864,6 +1066,8 @@
         expandAll(formattedContainer);
       } else if (action === "copy-raw") {
         copyWithFeedback(btn, raw);
+      } else if (action === "download") {
+        downloadJSON(raw, isNDJSON);
       } else if (action === "case") {
         caseSensitive = !caseSensitive;
         caseBtn.classList.toggle("active", caseSensitive);
