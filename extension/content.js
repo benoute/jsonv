@@ -1,54 +1,129 @@
 (() => {
   "use strict";
 
-  // --- Bootstrap ---
+  // --- Anti-FOUC Cloak & Bootstrap ---
 
-  chrome.runtime.sendMessage({ type: "jsonv-check" }, (check) => {
-    if (chrome.runtime.lastError || !check?.isJSON) {
-      return;
+  const JSON_MIME_RE = /^application\/([\w!#$&.\-^+]+\+)?json$/i;
+  const likelyJSON =
+    JSON_MIME_RE.test((document.contentType ?? "").trim()) ||
+    (location.protocol === "file:" && location.pathname.toLowerCase().endsWith(".json"));
+
+  let cloakStyle = null;
+  let cloakedViaHidden = false;
+  let revealTimer = 0;
+
+  // Hide the raw <pre> and paint the viewer background before first paint so JSON
+  // pages never flash unstyled raw text (or a white screen in dark mode).
+  if (likelyJSON && document.documentElement) {
+    cloakStyle = document.createElement("style");
+    cloakStyle.id = "jsonv-cloak";
+    cloakStyle.textContent =
+      "html{background:#fdfdfc!important;color-scheme:light dark}" +
+      "@media(prefers-color-scheme:dark){html{background:#222325!important}}" +
+      "body{visibility:hidden!important}";
+    document.documentElement.appendChild(cloakStyle);
+    if (!cloakStyle.sheet) {
+      // Strict host-page CSP (e.g. default-src 'none') blocked <style>; fall back
+      // to the UA [hidden] attribute until viewer.css is injected.
+      document.documentElement.hidden = true;
+      cloakedViaHidden = true;
     }
+  }
 
+  function uncloak() {
+    if (revealTimer) {
+      clearTimeout(revealTimer);
+      revealTimer = 0;
+    }
+    if (cloakStyle) {
+      cloakStyle.remove();
+      cloakStyle = null;
+    }
+    if (cloakedViaHidden) {
+      document.documentElement.hidden = false;
+      cloakedViaHidden = false;
+    }
+  }
+
+  function extractRawText() {
     // Chrome/Brave wraps application/json responses in a top-level <pre> element.
     const pre =
       document.body?.querySelector(":scope > pre") ??
       document.getElementsByTagName("pre")[0];
-    const raw = pre ? pre.textContent : (document.body?.textContent ?? "");
+    return (pre ? pre.textContent : document.body?.textContent) ?? "";
+  }
 
-    chrome.runtime.sendMessage({ type: "jsonv-format", raw: raw ?? "" }, (res) => {
-      if (chrome.runtime.lastError || !res || res.error) {
+  function bootstrap() {
+    if (likelyJSON) {
+      // Failsafe so a page can never stay cloaked if the service worker fails.
+      revealTimer = window.setTimeout(uncloak, 2000);
+      const raw = extractRawText();
+
+      chrome.runtime.sendMessage({ type: "jsonv-render", raw }, (res) => {
+        if (chrome.runtime.lastError || !res?.isJSON || res.error) {
+          uncloak();
+          return;
+        }
+        renderPage(res, raw, uncloak);
+      });
+      return;
+    }
+
+    chrome.runtime.sendMessage({ type: "jsonv-check" }, (check) => {
+      if (chrome.runtime.lastError || !check?.isJSON) {
         return;
       }
-      renderPage(res, raw ?? "");
+
+      const raw = extractRawText();
+      chrome.runtime.sendMessage({ type: "jsonv-format", raw }, (res) => {
+        if (chrome.runtime.lastError || !res || res.error) {
+          return;
+        }
+        renderPage(res, raw, null);
+      });
     });
-  });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bootstrap, { once: true });
+  } else {
+    bootstrap();
+  }
 
   // --- Rendering ---
 
-  function ensureMeta(name, content) {
-    if (!document.head.querySelector(`meta[name="${name}"]`)) {
+  function ensureMeta(head, name, content) {
+    if (!head.querySelector(`meta[name="${name}"]`)) {
       const meta = document.createElement("meta");
       meta.name = name;
       meta.content = content;
-      document.head.appendChild(meta);
+      head.appendChild(meta);
     }
   }
 
-  function renderPage(res, raw) {
+  function renderPage(res, raw, onReady) {
     document.title = res.ok ? document.URL : `${document.URL} - Error`;
 
-    if (!document.head.querySelector("meta[charset]")) {
+    const head = document.head ?? document.documentElement;
+    if (!head.querySelector("meta[charset]")) {
       const charset = document.createElement("meta");
       charset.setAttribute("charset", "utf-8");
-      document.head.appendChild(charset);
+      head.appendChild(charset);
     }
-    ensureMeta("color-scheme", "light dark");
+    ensureMeta(head, "color-scheme", "light dark");
 
+    let pendingCssLink = null;
     if (!res.cssInjected) {
       const link = document.createElement("link");
       link.rel = "stylesheet";
       link.type = "text/css";
       link.href = chrome.runtime.getURL("viewer.css");
-      document.head.appendChild(link);
+      if (onReady) {
+        link.addEventListener("load", onReady, { once: true });
+        link.addEventListener("error", onReady, { once: true });
+        pendingCssLink = link;
+      }
+      head.appendChild(link);
     }
 
     document.body.innerHTML = "";
@@ -102,6 +177,10 @@
     document.body.append(toolbar, formattedContainer, inspector);
 
     installInteractionHandlers(toolbar, formattedContainer, inspector, raw, res.ok);
+
+    if (onReady && !pendingCssLink) {
+      onReady();
+    }
   }
 
   // --- Path & Subtree Serialization ---

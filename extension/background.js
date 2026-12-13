@@ -113,30 +113,45 @@ async function isTabJSON(sender) {
 }
 
 async function handleFormat(raw, sender) {
-  const wasm = await getWasm();
-  const result = await wasm.formatBody(raw);
+  const wasmPromise = getWasm().then((wasm) => wasm.formatBody(raw));
 
-  // Inject viewer.css via scripting API so strict host-page CSP (e.g. default-src 'none') never blocks styles.
-  let cssInjected = false;
+  // Inject viewer.css via scripting API in parallel with WASM formatting so strict
+  // host-page CSP (e.g. default-src 'none') never blocks styles.
   const tabId = sender.tab?.id;
-  if (tabId !== undefined && tabId !== -1) {
-    try {
-      await chrome.scripting.insertCSS({
-        target: { tabId },
-        files: ["viewer.css"],
-      });
-      cssInjected = true;
-    } catch {
-      cssInjected = false;
-    }
-  }
+  const cssPromise =
+    tabId !== undefined && tabId !== -1
+      ? chrome.scripting
+          .insertCSS({ target: { tabId }, files: ["viewer.css"] })
+          .then(() => true)
+          .catch(() => false)
+      : Promise.resolve(false);
 
+  const [result, cssInjected] = await Promise.all([wasmPromise, cssPromise]);
   return { ok: result.ok, html: result.html, cssInjected };
+}
+
+async function handleRender(raw, sender) {
+  const isJSON = await isTabJSON(sender);
+  if (!isJSON) {
+    return { isJSON: false };
+  }
+  const formatted = await handleFormat(raw, sender);
+  return { isJSON: true, ...formatted };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message !== "object") {
     return;
+  }
+
+  if (message.type === "jsonv-render") {
+    handleRender(message.raw ?? "", sender)
+      .then(sendResponse)
+      .catch((err) => {
+        console.error("[jsonv] render failed:", err);
+        sendResponse({ isJSON: false, error: String(err) });
+      });
+    return true;
   }
 
   if (message.type === "jsonv-check") {
