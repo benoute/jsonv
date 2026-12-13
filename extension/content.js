@@ -465,10 +465,76 @@
 
     // --- Search & Filter ---
 
+    const MAX_INLINE_HIGHLIGHTS = 2000;
+    const highlightedParents = new Set();
+
+    function highlightSubstrings(el, needle, matchCase) {
+      if (highlightedParents.size >= MAX_INLINE_HIGHLIGHTS) {
+        return null;
+      }
+
+      const needleLen = needle.length;
+      if (needleLen === 0) {
+        return null;
+      }
+
+      // Only touch direct text nodes so quote spans (.q) stay untouched.
+      const textNodes = [];
+      for (let node = el.firstChild; node; node = node.nextSibling) {
+        if (node.nodeType === Node.TEXT_NODE && node.nodeValue) {
+          textNodes.push(node);
+        }
+      }
+
+      let firstMark = null;
+      for (const textNode of textNodes) {
+        const text = textNode.nodeValue;
+        const hay = matchCase ? text : text.toLowerCase();
+        let idx = hay.indexOf(needle);
+        if (idx === -1) {
+          continue;
+        }
+
+        const frag = document.createDocumentFragment();
+        let last = 0;
+        while (idx !== -1) {
+          if (idx > last) {
+            frag.appendChild(document.createTextNode(text.slice(last, idx)));
+          }
+          const mark = document.createElement("mark");
+          mark.className = "jsonv-hl";
+          mark.textContent = text.slice(idx, idx + needleLen);
+          frag.appendChild(mark);
+          if (!firstMark) {
+            firstMark = mark;
+          }
+          last = idx + needleLen;
+          idx = hay.indexOf(needle, last);
+        }
+        if (last < text.length) {
+          frag.appendChild(document.createTextNode(text.slice(last)));
+        }
+
+        textNode.replaceWith(frag);
+        highlightedParents.add(el);
+      }
+
+      return firstMark;
+    }
+
     function clearSearchHighlights() {
       if (!jsonRoot) {
         return;
       }
+      for (const parent of highlightedParents) {
+        const marks = parent.querySelectorAll("mark.jsonv-hl");
+        for (const mark of marks) {
+          mark.replaceWith(document.createTextNode(mark.textContent ?? ""));
+        }
+        parent.normalize();
+      }
+      highlightedParents.clear();
+
       for (const el of jsonRoot.querySelectorAll(".jsonv-match, .jsonv-match-active")) {
         el.classList.remove("jsonv-match", "jsonv-match-active");
       }
@@ -540,14 +606,24 @@
         }
 
         if (keyHit && entry.propEl) {
-          entry.propEl.classList.add("jsonv-match");
-          matchedTargets.push(entry.propEl);
+          const mark = highlightSubstrings(entry.propEl, needle, caseSensitive);
+          if (mark) {
+            matchedTargets.push(mark);
+          } else {
+            entry.propEl.classList.add("jsonv-match");
+            matchedTargets.push(entry.propEl);
+          }
           // Display the inside of objects/arrays whose key matched.
           expandAll(entry.li);
         }
         if (valHit && entry.valEl) {
-          entry.valEl.classList.add("jsonv-match");
-          matchedTargets.push(entry.valEl);
+          const mark = highlightSubstrings(entry.valEl, needle, caseSensitive);
+          if (mark) {
+            matchedTargets.push(mark);
+          } else {
+            entry.valEl.classList.add("jsonv-match");
+            matchedTargets.push(entry.valEl);
+          }
         }
       }
 
