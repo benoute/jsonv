@@ -1,0 +1,264 @@
+package jsonv
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestFormatBodyValid(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "empty object",
+			input: `{}`,
+			want:  `<div id="json">{ }</div>`,
+		},
+		{
+			name:  "empty array",
+			input: `[]`,
+			want:  `<div id="json">[ ]</div>`,
+		},
+		{
+			name:  "null",
+			input: `null`,
+			want:  `<div id="json"><span class="null">null</span></div>`,
+		},
+		{
+			name:  "true",
+			input: `true`,
+			want:  `<div id="json"><span class="bool">true</span></div>`,
+		},
+		{
+			name:  "false",
+			input: `false`,
+			want:  `<div id="json"><span class="bool">false</span></div>`,
+		},
+		{
+			name:  "number",
+			input: `1`,
+			want:  `<div id="json"><span class="num">1</span></div>`,
+		},
+		{
+			name:  "negative float with exponent",
+			input: `-12.34e+5`,
+			want:  `<div id="json"><span class="num">-12.34e+5</span></div>`,
+		},
+		{
+			name:  "preserves big integer exact precision",
+			input: `{"id": 9117199254740991, "huge": 9007199254740993123456789}`,
+			want: `<div id="json"><span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>{<ul class="obj collapsible">` +
+				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.id"><span class="q">&quot;</span>id<span class="q">&quot;</span></span>: <span class="num">9117199254740991</span>,</li>` +
+				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.huge"><span class="q">&quot;</span>huge<span class="q">&quot;</span></span>: <span class="num">9007199254740993123456789</span></li>` +
+				`</ul><span class="spacer"></span>}</div>`,
+		},
+		{
+			name:  "preserves key order",
+			input: `{"z": 1, "a": 2, "m": 3}`,
+			want: `<div id="json"><span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>{<ul class="obj collapsible">` +
+				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.z"><span class="q">&quot;</span>z<span class="q">&quot;</span></span>: <span class="num">1</span>,</li>` +
+				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.a"><span class="q">&quot;</span>a<span class="q">&quot;</span></span>: <span class="num">2</span>,</li>` +
+				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.m"><span class="q">&quot;</span>m<span class="q">&quot;</span></span>: <span class="num">3</span></li>` +
+				`</ul><span class="spacer"></span>}</div>`,
+		},
+		{
+			name:  "quoted property name and html escaping",
+			input: `{"@some.text": "thr<h1>ee", "": "18"}`,
+			want: `<div id="json"><span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>{<ul class="obj collapsible">` +
+				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop quoted" title="&lt;root&gt;[&quot;@some.text&quot;]"><span class="q">&quot;</span>@some.text<span class="q">&quot;</span></span>: <span class="string">&quot;thr&lt;h1&gt;ee&quot;</span>,</li>` +
+				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop quoted" title="&lt;root&gt;[&quot;&quot;]"><span class="q">&quot;</span><span class="q">&quot;</span></span>: <span class="string">&quot;18&quot;</span></li>` +
+				`</ul><span class="spacer"></span>}</div>`,
+		},
+		{
+			name:  "clickable URLs and non-URLs",
+			input: `{"link": "https://example.com/a?b=1&c=2", "notLink": "http://example.com is great", "xss": "javascript:alert(1)"}`,
+			want: `<div id="json"><span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>{<ul class="obj collapsible">` +
+				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.link"><span class="q">&quot;</span>link<span class="q">&quot;</span></span>: <a href="https://example.com/a?b=1&amp;c=2" rel="noopener noreferrer"><span class="q">&quot;</span>https://example.com/a?b=1&amp;c=2<span class="q">&quot;</span></a>,</li>` +
+				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.notLink"><span class="q">&quot;</span>notLink<span class="q">&quot;</span></span>: <span class="string">&quot;http://example.com is great&quot;</span>,</li>` +
+				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.xss"><span class="q">&quot;</span>xss<span class="q">&quot;</span></span>: <span class="string">&quot;javascript:alert(1)&quot;</span></li>` +
+				`</ul><span class="spacer"></span>}</div>`,
+		},
+		{
+			name:  "unicode escapes surrogate pairs and nulls",
+			input: `{"jp": "明日がある。", "emoji": "\uD83D\uDE00", "nulls": "\u0000*\u0000", "quote": "\"value\u201d"}`,
+			want: `<div id="json"><span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>{<ul class="obj collapsible">` +
+				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.jp"><span class="q">&quot;</span>jp<span class="q">&quot;</span></span>: <span class="string">&quot;明日がある。&quot;</span>,</li>` +
+				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.emoji"><span class="q">&quot;</span>emoji<span class="q">&quot;</span></span>: <span class="string">&quot;😀&quot;</span>,</li>` +
+				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.nulls"><span class="q">&quot;</span>nulls<span class="q">&quot;</span></span>: <span class="string">&quot;\u0000*\u0000&quot;</span>,</li>` +
+				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.quote"><span class="q">&quot;</span>quote<span class="q">&quot;</span></span>: <span class="string">&quot;\&quot;value”&quot;</span></li>` +
+				`</ul><span class="spacer"></span>}</div>`,
+		},
+		{
+			name:  "single quotes escaped",
+			input: `{"hey": "g'uy'"}`,
+			want: `<div id="json"><span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>{<ul class="obj collapsible">` +
+				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.hey"><span class="q">&quot;</span>hey<span class="q">&quot;</span></span>: <span class="string">&quot;g&apos;uy&apos;&quot;</span></li>` +
+				`</ul><span class="spacer"></span>}</div>`,
+		},
+		{
+			name:  "nested array inside object",
+			input: `{"arr":[1,2,"a"]}`,
+			want: `<div id="json"><span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>{<ul class="obj collapsible">` +
+				`<li><span class="spacer">&nbsp;&nbsp;</span><span class="prop" title="&lt;root&gt;.arr"><span class="q">&quot;</span>arr<span class="q">&quot;</span></span>: <span class="collapser" role="button" aria-expanded="true" tabindex="0"></span>[<ul class="array collapsible">` +
+				`<li><span class="spacer">&nbsp;&nbsp;&nbsp;&nbsp;</span><span class="num">1</span>,</li>` +
+				`<li><span class="spacer">&nbsp;&nbsp;&nbsp;&nbsp;</span><span class="num">2</span>,</li>` +
+				`<li><span class="spacer">&nbsp;&nbsp;&nbsp;&nbsp;</span><span class="string">&quot;a&quot;</span></li>` +
+				`</ul><span class="spacer">&nbsp;&nbsp;</span>]</li>` +
+				`</ul><span class="spacer"></span>}</div>`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := FormatBody(tt.input)
+			if !got.OK {
+				t.Fatalf("FormatBody(%q) OK = false, html = %s", tt.input, got.HTML)
+			}
+			if got.HTML != tt.want {
+				t.Errorf("FormatBody(%q) mismatch:\ngot:  %s\nwant: %s", tt.input, got.HTML, tt.want)
+			}
+		})
+	}
+}
+
+func TestFormatBodyErrors(t *testing.T) {
+	tests := []struct {
+		name        string
+		input       string
+		wantContain []string
+	}{
+		{
+			name:        "empty input",
+			input:       "",
+			wantContain: []string{`id="error"`, `line 1, column 1`},
+		},
+		{
+			name:        "trailing comma",
+			input:       "{\n  \"a\": 1,\n}",
+			wantContain: []string{`id="error"`, `line 3, column 1`, `<span class="errorline"><span class="errorcolumn">}</span></span>`},
+		},
+		{
+			name:        "leading zero number",
+			input:       `{"a": 01}`,
+			wantContain: []string{`id="error"`, `line 1, column 8`},
+		},
+		{
+			name:        "trailing dot number",
+			input:       `1.`,
+			wantContain: []string{`id="error"`, `line 1, column 3`},
+		},
+		{
+			name:        "invalid exponent",
+			input:       `1e+`,
+			wantContain: []string{`id="error"`, `line 1, column 4`},
+		},
+		{
+			name:        "unescaped newline in string",
+			input:       "\"hello\nworld\"",
+			wantContain: []string{`id="error"`, `unescaped control character`, `line 1, column 7`},
+		},
+		{
+			name:        "invalid escape",
+			input:       `"\x20"`,
+			wantContain: []string{`id="error"`, `invalid escape`, `line 1, column 3`},
+		},
+		{
+			name:        "trailing garbage",
+			input:       `{} extra`,
+			wantContain: []string{`id="error"`, `unexpected trailing character`, `line 1, column 4`},
+		},
+		{
+			name:        "xss in invalid json is escaped",
+			input:       `<script>alert(1)</script>`,
+			wantContain: []string{`id="error"`, `&lt;`, `script&gt;alert(1)&lt;/script&gt;`},
+		},
+		{
+			name:        "unicode null replaced in error output",
+			input:       "{\x00}",
+			wantContain: []string{`id="error"`, "\uFFFD"},
+		},
+		{
+			name:        "max nesting depth exceeded",
+			input:       strings.Repeat("[", maxDepth+1) + strings.Repeat("]", maxDepth+1),
+			wantContain: []string{`id="error"`, `maximum nesting depth exceeded`},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := FormatBody(tt.input)
+			if got.OK {
+				t.Fatalf("FormatBody(%q) OK = true, want false", tt.input)
+			}
+			for _, sub := range tt.wantContain {
+				if !strings.Contains(got.HTML, sub) {
+					t.Errorf("FormatBody(%q) HTML missing %q\ngot: %s", tt.input, sub, got.HTML)
+				}
+			}
+		})
+	}
+}
+
+func TestFormatDocument(t *testing.T) {
+	okDoc := FormatDocument(`{"ok":true}`, "https://example.com/a.json", "chrome-extension://id/viewer.css")
+	if !okDoc.OK {
+		t.Fatalf("expected OK = true")
+	}
+	if !strings.Contains(okDoc.HTML, `<title>https://example.com/a.json</title>`) {
+		t.Errorf("missing expected title in %s", okDoc.HTML)
+	}
+	if !strings.Contains(okDoc.HTML, `<link rel="stylesheet" type="text/css" href="chrome-extension://id/viewer.css">`) {
+		t.Errorf("missing stylesheet link in %s", okDoc.HTML)
+	}
+
+	errDoc := FormatDocument(`{bad}`, "https://example.com/<bad>", "")
+	if errDoc.OK {
+		t.Fatalf("expected OK = false")
+	}
+	if !strings.Contains(errDoc.HTML, `<title>https://example.com/&lt;bad&gt; - Error</title>`) {
+		t.Errorf("missing escaped error title in %s", errDoc.HTML)
+	}
+}
+
+func FuzzFormatBody(f *testing.F) {
+	seeds := []string{
+		`{}`,
+		`[]`,
+		`{"a":[1,true,false,null,"https://example.com"]}`,
+		`{"escaped":"\u0000\n\t\"\\\/\uD83D\uDE00"}`,
+		`{"bad": 01}`,
+		`{"unterminated": "abc`,
+		`[1,2,3,]`,
+		`9117199254740991`,
+		`""`,
+		``,
+	}
+	for _, s := range seeds {
+		f.Add(s)
+	}
+
+	f.Fuzz(func(t *testing.T, input string) {
+		res := FormatBody(input)
+		if res.HTML == "" {
+			t.Fatalf("FormatBody(%q) returned empty HTML", input)
+		}
+		// Any input accepted by FormatBody must also be valid RFC 8259 JSON according to encoding/json.
+		if res.OK && !json.Valid([]byte(input)) {
+			t.Errorf("FormatBody accepted invalid JSON: %q", input)
+		}
+	})
+}
+
+var benchSink Result
+
+func BenchmarkFormatBody(b *testing.B) {
+	payload := `{"users":[{"id":9117199254740991,"name":"Alice","url":"https://example.com/alice","active":true,"roles":["admin","dev"],"meta":{"score":99.5,"note":"hello\nworld"}},{"id":9117199254740992,"name":"Bob","url":"https://example.com/bob","active":false,"roles":[],"meta":null}]}`
+	var r Result
+	for b.Loop() {
+		r = FormatBody(payload)
+	}
+	benchSink = r
+}
