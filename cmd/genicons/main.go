@@ -9,14 +9,18 @@ import (
 	"path/filepath"
 )
 
+// --- Types ---
+
+type vec2 struct {
+	x, y float64
+}
+
 // --- Constants ---
 
-var (
-	bgColor    = color.NRGBA{R: 15, G: 23, B: 42, A: 255}   // deep slate
-	accentBg   = color.NRGBA{R: 30, G: 64, B: 175, A: 255}  // rich blue gradient accent
-	braceColor = color.NRGBA{R: 56, G: 189, B: 248, A: 255} // sky cyan
-	dotColor   = color.NRGBA{R: 250, G: 204, B: 21, A: 255} // warm gold
-)
+var amberColor = color.NRGBA{R: 217, G: 119, B: 6, A: 255} // #d97706
+
+// Pre-sampled half-brace polyline (upper half of left brace '{', mirrored vertically).
+var leftBraceUpper = buildLeftBraceUpper()
 
 // --- Main ---
 
@@ -51,12 +55,63 @@ func main() {
 	}
 }
 
+// --- Geometry ---
+
+func buildLeftBraceUpper() []vec2 {
+	// Upper half of a classic typographic curly brace '{', sized generously
+	// for a transparent-background icon with no enclosing tile.
+	c1 := sampleCubic(
+		vec2{0.375, 0.125},
+		vec2{0.255, 0.125},
+		vec2{0.240, 0.175},
+		vec2{0.240, 0.295},
+		24,
+	)
+	c2 := sampleCubic(
+		vec2{0.240, 0.295},
+		vec2{0.240, 0.425},
+		vec2{0.215, 0.492},
+		vec2{0.105, 0.500},
+		24,
+	)
+	return append(c1, c2[1:]...)
+}
+
+func sampleCubic(p0, p1, p2, p3 vec2, steps int) []vec2 {
+	pts := make([]vec2, steps+1)
+	for i := 0; i <= steps; i++ {
+		t := float64(i) / float64(steps)
+		u := 1 - t
+		pts[i] = vec2{
+			x: u*u*u*p0.x + 3*u*u*t*p1.x + 3*u*t*t*p2.x + t*t*t*p3.x,
+			y: u*u*u*p0.y + 3*u*u*t*p1.y + 3*u*t*t*p2.y + t*t*t*p3.y,
+		}
+	}
+	return pts
+}
+
+func distToPolyline(px, py float64, pts []vec2) float64 {
+	best := math.Inf(1)
+	for i := 0; i < len(pts)-1; i++ {
+		d := distToSegment(px, py, pts[i].x, pts[i].y, pts[i+1].x, pts[i+1].y)
+		if d < best {
+			best = d
+		}
+	}
+	return best
+}
+
 // --- Rendering ---
 
 func renderIcon(size int) *image.NRGBA {
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
-	// 4x4 supersampling for smooth anti-aliased edges at every icon size.
-	const ss = 4
+	// 6x6 supersampling yields smooth anti-aliased curves on transparent backgrounds.
+	const ss = 6
+
+	stroke := 0.044
+	if size <= 16 {
+		stroke = 0.054
+	}
 
 	for y := range size {
 		for x := range size {
@@ -65,66 +120,57 @@ func renderIcon(size int) *image.NRGBA {
 				for sx := range ss {
 					u := (float64(x) + (float64(sx)+0.5)/ss) / float64(size)
 					v := (float64(y) + (float64(sy)+0.5)/ss) / float64(size)
-					c := samplePixel(u, v)
-					rSum += float64(c.R)
-					gSum += float64(c.G)
-					bSum += float64(c.B)
-					aSum += float64(c.A)
+					c := samplePixel(u, v, stroke)
+					a := float64(c.A) / 255.0
+					rSum += float64(c.R) * a
+					gSum += float64(c.G) * a
+					bSum += float64(c.B) * a
+					aSum += a
 				}
 			}
 			const n = ss * ss
+			aAvg := aSum / n
+			if aAvg <= 0 {
+				continue
+			}
 			img.SetNRGBA(x, y, color.NRGBA{
-				R: uint8(math.Round(rSum / n)),
-				G: uint8(math.Round(gSum / n)),
-				B: uint8(math.Round(bSum / n)),
-				A: uint8(math.Round(aSum / n)),
+				R: clampByte(rSum / aSum),
+				G: clampByte(gSum / aSum),
+				B: clampByte(bSum / aSum),
+				A: clampByte(aAvg * 255.0),
 			})
 		}
 	}
 	return img
 }
 
-func samplePixel(u, v float64) color.NRGBA {
-	// Rounded square mask.
-	if !inRoundedRect(u, v, 0.04, 0.04, 0.96, 0.96, 0.22) {
-		return color.NRGBA{}
+func samplePixel(u, v, stroke float64) color.NRGBA {
+	braceDist := min(braceDistance(u, v), braceDistance(1.0-u, v))
+	dotDist := min(dist(u, v, 0.5, 0.405)-0.052, dist(u, v, 0.5, 0.595)-0.052)
+
+	// Render braces and center colon dots in solid deep amber.
+	if braceDist <= stroke || dotDist <= 0 {
+		return amberColor
 	}
 
-	// Subtle diagonal gradient background.
-	t := math.Max(0, math.Min(1, (u*0.6+v*0.4)))
-	bg := color.NRGBA{
-		R: uint8(float64(bgColor.R)*(1-t) + float64(accentBg.R)*t),
-		G: uint8(float64(bgColor.G)*(1-t) + float64(accentBg.G)*t),
-		B: uint8(float64(bgColor.B)*(1-t) + float64(accentBg.B)*t),
-		A: 255,
+	// Subtle soft drop shadow beneath glyphs for legibility on both light and dark toolbars.
+	shadowBrace := min(braceDistance(u, v-0.022), braceDistance(1.0-u, v-0.022)) - stroke
+	shadowDot := min(dist(u, v-0.022, 0.5, 0.405)-0.052, dist(u, v-0.022, 0.5, 0.595)-0.052)
+	shDist := min(shadowBrace, shadowDot)
+	if shDist < 0.032 {
+		sh := clamp01(1.0 - math.Max(0, shDist)/0.032)
+		return color.NRGBA{R: 20, G: 12, B: 4, A: clampByte(sh * sh * 72)}
 	}
 
-	// Center colon dots (":") between braces.
-	if dist(u, v, 0.5, 0.42) < 0.055 || dist(u, v, 0.5, 0.58) < 0.055 {
-		return dotColor
-	}
-
-	// Symmetric curly braces "{ }" drawn with clean stroke segments.
-	if inLeftBrace(u, v) || inLeftBrace(1.0-u, v) {
-		return braceColor
-	}
-
-	return bg
+	return color.NRGBA{}
 }
 
-func inLeftBrace(u, v float64) bool {
-	const stroke = 0.042
-	// Mirror vertically around v = 0.5.
+func braceDistance(u, v float64) float64 {
 	mv := v
 	if mv > 0.5 {
 		mv = 1.0 - mv
 	}
-
-	// Smooth brace composed of capsule segments with rounded joins.
-	// Top serif -> upper corner -> upper stem -> inward diagonal tip.
-	return distToSegment(u, mv, 0.40, 0.22, 0.31, 0.22) <= stroke ||
-		distToSegment(u, mv, 0.31, 0.22, 0.31, 0.41) <= stroke ||
-		distToSegment(u, mv, 0.31, 0.41, 0.21, 0.50) <= stroke
+	return distToPolyline(u, mv, leftBraceUpper)
 }
 
 func distToSegment(px, py, ax, ay, bx, by float64) float64 {
@@ -133,19 +179,24 @@ func distToSegment(px, py, ax, ay, bx, by float64) float64 {
 	if denom == 0 {
 		return dist(px, py, ax, ay)
 	}
-	t := math.Max(0, math.Min(1, ((px-ax)*dx+(py-ay)*dy)/denom))
+	t := clamp01(((px-ax)*dx + (py-ay)*dy) / denom)
 	return dist(px, py, ax+t*dx, ay+t*dy)
-}
-
-func inRoundedRect(u, v, x0, y0, x1, y1, r float64) bool {
-	if u < x0 || u > x1 || v < y0 || v > y1 {
-		return false
-	}
-	cx := math.Max(x0+r, math.Min(u, x1-r))
-	cy := math.Max(y0+r, math.Min(v, y1-r))
-	return dist(u, v, cx, cy) <= r
 }
 
 func dist(x1, y1, x2, y2 float64) float64 {
 	return math.Hypot(x1-x2, y1-y2)
+}
+
+func clamp01(v float64) float64 {
+	return math.Max(0, math.Min(1, v))
+}
+
+func clampByte(v float64) uint8 {
+	if v <= 0 {
+		return 0
+	}
+	if v >= 255 {
+		return 255
+	}
+	return uint8(math.Round(v))
 }
