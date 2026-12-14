@@ -2,7 +2,9 @@
   "manifest_version": 3,
   "name": "jsonv",
   "version": "1.0.0",
-  "description": "Fast JSON viewer powered by TinyGo WebAssembly.",
+  "description": "Fast JSON and NDJSON viewer with live search, JSONPath/jq copy, and exact 64-bit number precision.",
+  "homepage_url": "https://github.com/benoute/jsonv",
+  "minimum_chrome_version": "103",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
