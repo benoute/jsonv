@@ -23,7 +23,7 @@ A Google Chrome / Brave Manifest V3 extension that formats and displays `applica
   - Copy **JSONPath** (`$.nested["special.key"]`), **jq** selector (`.nested["special.key"]`), exact pretty-printed **subtree JSON** (preserving 64-bit numbers and key order), or the unescaped **string value**.
   - Displays contextual hints: UTC + local date for Unix timestamps, local date for ISO-8601 strings, color swatches for CSS colors, and key/item count + byte size for subtrees.
 - Sticky top toolbar with payload size & top-level count, collapse/expand, alphabetical **A–Z** key sort toggle, and copy/download icon buttons.
-- Automatic light and dark theme (`prefers-color-scheme`), copy-friendly selection, and full support for strict host-page CSP (`Content-Security-Policy: default-src 'none'`) because WASM executes inside the MV3 service worker and styles inject via `chrome.scripting.insertCSS`.
+- Consistent neutral dark charcoal theme (`#222325`), copy-friendly selection, and full support for strict host-page CSP (`Content-Security-Policy: default-src 'none'`) because WASM executes inside the MV3 service worker and styles inject via `chrome.scripting.insertCSS`.
 
 ## Requirements
 

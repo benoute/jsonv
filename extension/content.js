@@ -12,14 +12,13 @@
   let cloakedViaHidden = false;
   let revealTimer = 0;
 
-  // Hide the raw <pre> and paint the viewer background before first paint so JSON
-  // pages never flash unstyled raw text (or a white screen in dark mode).
+  // Hide the raw <pre> and paint the dark viewer background before first paint so JSON
+  // pages never flash unstyled raw text or a white screen.
   if (likelyJSON && document.documentElement) {
     cloakStyle = document.createElement("style");
     cloakStyle.id = "jsonv-cloak";
     cloakStyle.textContent =
-      "html{background:#fdfdfc!important;color-scheme:light dark}" +
-      "@media(prefers-color-scheme:dark){html{background:#222325!important}}" +
+      "html{background:#222325!important;color-scheme:dark}" +
       "body{visibility:hidden!important}";
     document.documentElement.appendChild(cloakStyle);
     if (!cloakStyle.sheet) {
@@ -110,7 +109,7 @@
       charset.setAttribute("charset", "utf-8");
       head.appendChild(charset);
     }
-    ensureMeta(head, "color-scheme", "light dark");
+    ensureMeta(head, "color-scheme", "dark");
 
     let pendingCssLink = null;
     if (!res.cssInjected) {
