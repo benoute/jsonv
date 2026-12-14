@@ -1,72 +1,53 @@
-# jsonv
+# <img src="docs/icon.svg" alt="jsonv icon" width="32" height="32" align="absmiddle" /> jsonv
 
-A Google Chrome / Brave Manifest V3 extension that formats and displays `application/json` (and `application/*+json`) pages, powered by a TinyGo WebAssembly module.
+A fast, clean JSON viewer for Chrome and Brave. Open any JSON API endpoint or local `.json` / `.ndjson` file for an instant, searchable tree.
 
-## Features
+## Highlights
 
-- Detects JSON and NDJSON responses via `Content-Type` headers (`application/json`, `application/*+json`, `application/x-ndjson`, `application/jsonl`, `application/json-seq`) and local `file://*.json` / `.ndjson` / `.jsonl` files.
-- Parses and formats JSON in a standalone, zero-import TinyGo WebAssembly module (~27 KB `.wasm`, built with `-target=wasm-unknown`, `-gc=leaking`, `-scheduler=none`, and no `wasm_exec.js` runtime glue):
-  - Compiles the WASM module once and instantiates a fresh instance per call so the browser reclaims all linear memory immediately with zero GC overhead.
-  - Iterative RFC 8259 parser preserves original object key order and exact number precision (including 64-bit integers and arbitrary decimals).
-  - Handles real-world API responses: strips leading UTF-8 BOMs, strips common XSSI prefixes (`)]}'`, `while(1);`, `for(;;);`) with a notice banner, and formats NDJSON / JSON Lines streams as inspectable records.
-  - Highlights syntax errors with exact line and column markers.
-  - Turns `http://`, `https://`, and `file://` values into safe clickable links while escaping all HTML.
-- Collapsible objects and arrays with collapsed item/key counts:
-  - Click `▸` (or press `Enter` / `Space`) to toggle a node.
-  - `Alt+Click` `▸` to toggle all sibling nodes at the same level.
-  - Click a collapsed `…` badge to expand it.
-  - Press `ArrowLeft` to collapse all nested nodes, `ArrowRight` to expand all, or `1`–`5` to collapse to a specific nesting depth.
-- Filter JSON by keys and values:
-  - Press `/` or `Cmd/Ctrl+K` to filter the tree to matching keys and values (with case sensitivity and `Enter` / `Shift+Enter` match navigation).
-  - Highlights matched substrings inline and shows the full contents of objects whose keys match.
-- Node inspector bar (click any property or array item):
-  - Copy **JSONPath** (`$.nested["special.key"]`), **jq** selector (`.nested["special.key"]`), exact pretty-printed **subtree JSON** (preserving 64-bit numbers and key order), or the unescaped **string value**.
-  - Displays contextual hints: UTC + local date for Unix timestamps, local date for ISO-8601 strings, color swatches for CSS colors, and key/item count + byte size for subtrees.
-- Sticky top toolbar with payload size & top-level count, collapse/expand, alphabetical **A–Z** key sort toggle, and copy/download icon buttons.
-- Consistent neutral dark charcoal theme (`#222325`), copy-friendly selection, and full support for strict host-page CSP (`Content-Security-Policy: default-src 'none'`) because WASM executes inside the MV3 service worker and styles inject via `chrome.scripting.insertCSS`.
+- **Exact precision & key order:** Preserves original object key order and exact number formatting, so 64-bit IDs and high-precision decimals never get rounded.
+- **Fast WebAssembly engine:** Powered by a tiny (~27 KB) TinyGo WebAssembly parser for quick formatting with minimal memory overhead.
+- **Live search & filtering:** Press `/` or `Cmd/Ctrl+K` to filter the tree by keys and values. Matches highlight inline, and objects whose keys match stay expanded so you see their full contents.
+- **One-click node inspector:** Click any property or array item to copy its **JSONPath** (`$.users[0].id`), **jq** path (`.users[0].id`), pretty-printed subtree JSON, or unescaped string value.
+- **Smart value hints:** Selecting a value shows helpful context right in the bottom bar:
+  - Human-readable UTC and local time for Unix timestamps and ISO-8601 dates
+  - Live color swatches for hex, `rgb()`, and `hsl()` strings
+  - Exact key/item count and byte size for objects and arrays
+- **Broad format support:** Handles standard JSON (`application/json`, `application/*+json`), NDJSON / JSON Lines streams, UTF-8 BOMs, and XSSI prefixes (`)]}'`, `while(1);`, `for(;;);`), turns URLs into clickable links, and highlights syntax errors with exact line and column markers.
+- **Private & local:** Runs 100% locally in your browser with zero tracking or external requests.
 
-## Requirements
+## Shortcuts
 
-- Go 1.26+
-- [TinyGo](https://tinygo.org/) 0.45+ (pinned in `mise.toml`)
-- [Binaryen](https://github.com/WebAssembly/binaryen) (`wasm-opt`, e.g. `brew install binaryen`)
-- Node.js 20+ (optional, for WASM integration tests)
+| Action | Shortcut |
+| --- | --- |
+| Search & filter keys/values | `/` or `Cmd/Ctrl+K` |
+| Next / previous search match | `Enter` / `Shift+Enter` |
+| Clear search or close inspector | `Esc` |
+| Collapse to nesting depth 1 to 5 | `1` to `5` |
+| Collapse / expand all nodes | `ArrowLeft` / `ArrowRight` |
+| Toggle a single node | Click `▸` (or `Enter` / `Space`) |
+| Toggle all sibling nodes at the same level | `Alt+Click` `▸` |
+| Inspect a node & copy paths/values | Click any key or value |
 
-## Build & Test
+## Install in Chrome or Brave
 
-```bash
-make build
-make test
-```
+1. Build the extension (requires [Go](https://go.dev/) 1.26+, [TinyGo](https://tinygo.org/) 0.45+, and [Binaryen](https://github.com/WebAssembly/binaryen) `wasm-opt`):
 
-## Load in Chrome or Brave
+   ```bash
+   make build
+   ```
 
-1. Run `make build` (already built in `extension/`).
 2. Open `chrome://extensions` (Chrome) or `brave://extensions` (Brave).
-3. Enable **Developer mode**.
-4. Click **Load unpacked** and select the `extension/` folder.
-5. (Optional) Enable **Allow access to file URLs** on the extension details page if you want `jsonv` to format local `.json` files.
+3. Turn on **Developer mode** in the top-right corner.
+4. Click **Load unpacked** and choose the `extension/` folder.
+5. *(Optional)* Open **Details** for `jsonv` and enable **Allow access to file URLs** to view local `.json`, `.ndjson`, and `.jsonl` files directly in your browser.
 
-### Manual Testing with Local Fixtures
+## Development
 
-Start the included fixture server to test standard `application/json`, `application/ld+json`, strict CSP (`default-src 'none'`), large numbers, XSS payloads, and malformed JSON:
+TinyGo is pinned in `mise.toml` if you use [mise](https://mise.jdx.dev/). On macOS, install Binaryen with `brew install binaryen`.
 
 ```bash
-make serve
-```
-
-Then open <http://127.0.0.1:8080> in Chrome or Brave.
-
-## Project Layout
-
-```text
-cmd/
-  wasm/        TinyGo WASM entrypoint (//go:wasmexport)
-  genicons/    Generates extension PNG icons
-  testserver/  Local HTTP server for manual extension testing
-internal/
-  jsonv/       RFC 6838 Content-Type check + iterative RFC 8259 JSON-to-HTML formatter
-extension/     Unpacked Manifest V3 Chrome/Brave extension
-test/          Node.js integration tests against the compiled .wasm binary
-testdata/      Sample JSON fixtures
+make build   # Generate icons and compile extension/jsonv.wasm
+make test    # Run Go tests (-race) and Node.js WASM integration tests
+make serve   # Start local fixture server at http://127.0.0.1:8080
+make zip     # Package extension/ into jsonv-extension.zip
 ```
