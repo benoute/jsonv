@@ -30,20 +30,15 @@ A fast, clean JSON viewer for Chrome and Brave. Open any JSON API endpoint or lo
 
 ## Install in Chrome or Brave
 
-1. Build the extension (requires [Go](https://go.dev/) 1.26+, [TinyGo](https://tinygo.org/) 0.45+, and [Binaryen](https://github.com/WebAssembly/binaryen) `wasm-opt`):
-
-   ```bash
-   make build
-   ```
-
+1. Download the latest `jsonv-v*.zip` from the [Releases](https://github.com/benoute/jsonv/releases) page and unzip it.
 2. Open `chrome://extensions` (Chrome) or `brave://extensions` (Brave).
 3. Turn on **Developer mode** in the top-right corner.
-4. Click **Load unpacked** and choose the `extension/` folder.
+4. Click **Load unpacked** and select the unzipped folder (or `extension/` if you built from source).
 5. *(Optional)* Open **Details** for `jsonv` and enable **Allow access to file URLs** to view local `.json`, `.ndjson`, and `.jsonl` files directly in your browser.
 
 ## Development
 
-TinyGo is pinned in `mise.toml` if you use [mise](https://mise.jdx.dev/). On macOS, install Binaryen with `brew install binaryen`.
+Requires [Go](https://go.dev/) 1.26+, [TinyGo](https://tinygo.org/) 0.45+ (pinned in `mise.toml` if you use [mise](https://mise.jdx.dev/)), and [Binaryen](https://github.com/WebAssembly/binaryen) `wasm-opt` (`brew install binaryen` on macOS).
 
 ```bash
 make build   # Generate icons and compile extension/jsonv.wasm
