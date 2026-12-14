@@ -29,4 +29,4 @@ zip: build
 	cd $(EXT_DIR) && zip -r ../jsonv-extension.zip . -x "*.DS_Store"
 
 clean:
-	rm -f $(EXT_DIR)/jsonv.wasm jsonv-extension.zip
+	rm -rf $(EXT_DIR)/icons $(EXT_DIR)/jsonv.wasm jsonv-extension.zip

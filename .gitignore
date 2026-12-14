@@ -1,2 +1,4 @@
 .DS_Store
+extension/icons/
+extension/jsonv.wasm
 jsonv-extension.zip
